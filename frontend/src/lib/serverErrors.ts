@@ -1,7 +1,7 @@
-import { isAxiosError } from 'axios';
-import type { FieldValues, Path, UseFormSetError } from 'react-hook-form';
+import { isAxiosError } from "axios";
+import type { FieldValues, Path, UseFormSetError } from "react-hook-form";
 
-import { apiErrorMessage } from '@/api/client';
+import { apiErrorMessage } from "@/api/client";
 
 type LaravelErrorBody = { message?: string; errors?: Record<string, string[]> };
 
@@ -14,15 +14,21 @@ export function applyServerErrors<T extends FieldValues>(
     setError: UseFormSetError<T>,
     fields: readonly Path<T>[],
 ): string | null {
-    if (isAxiosError<LaravelErrorBody>(error) && error.response?.status === 422 && error.response.data?.errors) {
+    if (
+        isAxiosError<LaravelErrorBody>(error) &&
+        error.response?.status === 422 &&
+        error.response.data?.errors
+    ) {
         const unmatched: string[] = [];
 
-        for (const [field, messages] of Object.entries(error.response.data.errors)) {
+        for (const [field, messages] of Object.entries(
+            error.response.data.errors,
+        )) {
             const message = messages[0];
             if (!message) continue;
 
             if ((fields as readonly string[]).includes(field)) {
-                setError(field as Path<T>, { type: 'server', message });
+                setError(field as Path<T>, { type: "server", message });
             } else {
                 unmatched.push(message);
             }
@@ -32,4 +38,27 @@ export function applyServerErrors<T extends FieldValues>(
     }
 
     return apiErrorMessage(error);
+}
+
+/**
+ * Erreurs de validation Laravel (422) sous forme { champ: premier message }, ou null pour une autre erreur.
+ */
+export function serverFieldErrors(
+    error: unknown,
+): Record<string, string> | null {
+    if (!(
+        isAxiosError<LaravelErrorBody>(error) &&
+        error.response?.status === 422 &&
+        error.response.data?.errors
+    ))
+        return null;
+
+    const fields: Record<string, string> = {};
+    for (const [field, messages] of Object.entries(
+        error.response.data.errors,
+    )) {
+        if (messages[0]) fields[field.split(".")[0]!] ??= messages[0];
+    }
+
+    return fields;
 }

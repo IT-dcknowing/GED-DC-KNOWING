@@ -8,6 +8,8 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { useClient } from '@/features/clients/useClientsModule';
+import { ExerciseStatusChip } from '@/features/exercises/ExerciseStatusChip';
+import { useClientExercises } from '@/features/exercises/useExercisesModule';
 import { formatDate, formatDateTime } from '@/lib/format';
 
 type ClientDetailsDialogProps = {
@@ -33,6 +35,7 @@ function Empty({ children }: { children: ReactNode }) {
 /** Fiche d'un client (maquette : openClientDrawer, lot 2.1). */
 export function ClientDetailsDialog({ clientId, canManage, onClose, onEdit }: ClientDetailsDialogProps) {
     const { data: client, isPending, isError, error } = useClient(clientId);
+    const exercises = useClientExercises(clientId);
 
     const since = client?.started_on ? formatDate(client.started_on) : null;
 
@@ -42,7 +45,7 @@ export function ClientDetailsDialog({ clientId, canManage, onClose, onEdit }: Cl
             onClose={onClose}
             icon={Building2}
             tone="gold"
-            size="lg"
+            size="drawer"
             title={client ? client.name : 'Client'}
             subtitle={
                 client
@@ -119,12 +122,24 @@ export function ClientDetailsDialog({ clientId, canManage, onClose, onEdit }: Cl
                         <Layers aria-hidden="true" className="size-[13px] text-or-brun" />
                         Exercices annuels
                     </h3>
-                    <Empty>
-                        <span className="inline-flex items-center gap-1.5">
-                            <CalendarDays aria-hidden="true" className="size-3.5 text-or-brun" />
-                            Les exercices annuels seront gérés avec le module Exercices.
-                        </span>
-                    </Empty>
+                    {exercises.isError ? (
+                        <Empty>Les exercices de ce client n’ont pas pu être chargés.</Empty>
+                    ) : exercises.data && exercises.data.length === 0 ? (
+                        <Empty>
+                            <span className="inline-flex items-center gap-1.5">
+                                <CalendarDays aria-hidden="true" className="size-3.5 text-or-brun" />
+                                Aucun exercice ouvert pour ce client.
+                            </span>
+                        </Empty>
+                    ) : (
+                        <ul aria-label="Exercices annuels du client" className="flex flex-wrap gap-1.5">
+                            {(exercises.data ?? []).map((exercise) => (
+                                <li key={exercise.id}>
+                                    <ExerciseStatusChip exercise={exercise} withYear />
+                                </li>
+                            ))}
+                        </ul>
+                    )}
 
                     <h3 className="mt-5 mb-2 flex items-center gap-2 text-[11px] font-extrabold tracking-[1px] text-ebene uppercase">
                         <FileText aria-hidden="true" className="size-[13px] text-or-brun" />

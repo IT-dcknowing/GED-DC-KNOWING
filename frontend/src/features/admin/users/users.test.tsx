@@ -7,16 +7,18 @@ import {
     createUser,
     getUser,
     listDepartments,
+    listLoginRules,
+    listRoleMembers,
     listRoles,
     listUsers,
     setUserActive,
     unlockUser,
+    updateRole,
     updateUser,
     type AdminUser,
     type RolesCatalog,
 } from '@/api/admin';
 import { fetchCurrentUser, type CurrentUser } from '@/api/auth';
-import { PROVISIONAL_NOTICE } from '@/features/admin/users/RoleCards';
 import { renderApp } from '@/test/renderWithRouter';
 
 vi.mock('@/api/auth', () => ({
@@ -38,6 +40,11 @@ vi.mock('@/api/admin', () => ({
     unlockUser: vi.fn(),
     listRoles: vi.fn(),
     listDepartments: vi.fn(),
+    listRoleMembers: vi.fn(),
+    listLoginRules: vi.fn(),
+    createRole: vi.fn(),
+    updateRole: vi.fn(),
+    updateUserPermissions: vi.fn(),
 }));
 
 const PATH = '/administration/utilisateurs';
@@ -46,9 +53,10 @@ const ADMIN: CurrentUser = {
     id: 1,
     name: 'Admin Principal',
     email: 'admin@exemple.test',
-    role: { key: 'super_admin', label: 'Super Administrateur' },
+    role: { key: 'admin_compagnie', label: 'Administrateur de compagnie' },
     permissions: ['users.manage', 'journal.view'],
     department: null,
+    company: { id: 1, code: 'DCK', name: 'DC-KNOWING' },
     must_change_password: false,
     last_login_at: null,
 };
@@ -65,8 +73,9 @@ const ADMIN_ROW: AdminUser = {
     id: 1,
     name: 'Admin Principal',
     email: 'admin@exemple.test',
-    role: { key: 'super_admin', label: 'Super Administrateur' },
+    role: { key: 'admin_compagnie', label: 'Administrateur de compagnie' },
     department: null,
+    company: { id: 1, code: 'DCK', name: 'DC-KNOWING' },
     is_active: true,
     must_change_password: false,
     locked_until: null,
@@ -94,7 +103,11 @@ const FATOU: AdminUser = {
 const CATALOG: RolesCatalog = {
     roles: [
         {
+            id: 1,
             key: 'super_admin',
+            is_system: true,
+            scope: 'cabinet',
+            locked: true,
             label: 'Super Administrateur',
             description: 'Paramétrage global, comptes, rôles, référentiels et supervision technique.',
             users_count: 1,
@@ -104,7 +117,11 @@ const CATALOG: RolesCatalog = {
             ],
         },
         {
+            id: 7,
             key: 'auditeur',
+            is_system: true,
+            scope: 'nominatif',
+            locked: false,
             label: 'Auditeur / Lecteur',
             description: 'Consultation seule des espaces et documents explicitement ouverts à son profil.',
             users_count: 1,
@@ -112,9 +129,16 @@ const CATALOG: RolesCatalog = {
         },
     ],
     permissions: [
-        { key: 'documents.download', label: 'Télécharger des documents' },
-        { key: 'users.manage', label: 'Gérer les comptes utilisateurs' },
+        { key: 'documents.download', label: 'Télécharger des documents', module: 'Documents', platform_only: false },
+        { key: 'users.manage', label: 'Gérer les comptes utilisateurs', module: 'Administration', platform_only: false },
     ],
+    modules: ['Documents', 'Administration'],
+    scopes: [
+        { key: 'cabinet', label: 'Toute la compagnie' },
+        { key: 'departement', label: 'Son département' },
+        { key: 'nominatif', label: 'Accès nominatifs uniquement' },
+    ],
+    canManage: false,
 };
 
 function validationError(field: string, message: string) {
@@ -142,6 +166,11 @@ beforeEach(() => {
     vi.mocked(updateUser).mockReset();
     vi.mocked(setUserActive).mockReset();
     vi.mocked(unlockUser).mockReset();
+    vi.mocked(listRoleMembers).mockReset().mockResolvedValue([
+        { id: 9, name: 'Awa Koné', email: 'a.kone@exemple.test', is_active: true, department: null, company: 'DC-KNOWING' },
+    ]);
+    vi.mocked(listLoginRules).mockReset().mockResolvedValue([{ key: 'lockout', label: 'Verrouillage', value: '5 échecs consécutifs : compte verrouillé 15 minutes' }]);
+    vi.mocked(updateRole).mockReset();
 });
 
 describe('accès au module', () => {
@@ -168,6 +197,30 @@ describe('accès au module', () => {
         expect(within(row).getByText('Jamais')).toBeInTheDocument();
         expect(screen.getByText('Transverse')).toBeInTheDocument();
     });
+});
+
+describe('compte principal protégé (étape B)', () => {
+    it('signale le compte principal et retire ses actions de désactivation et de modification', async () => {
+        const PRIMARY: AdminUser = {
+            ...ADMIN_ROW,
+            id: 40,
+            name: 'Principal Plateforme',
+            email: 'principal@exemple.test',
+            role: { key: 'super_admin', label: 'Super Administrateur' },
+            company: null,
+            is_primary: true,
+        };
+        vi.mocked(listUsers).mockResolvedValue({
+            data: [ADMIN_ROW, PRIMARY],
+            meta: { current_page: 1, last_page: 1, per_page: 25, total: 2, from: 1, to: 2 },
+        });
+        renderApp(PATH);
+
+        const row = (await screen.findByRole('button', { name: 'Principal Plateforme' })).closest('tr') as HTMLElement;
+        expect(within(row).getByText('Compte principal protégé')).toBeInTheDocument();
+        expect(within(row).getByRole('switch', { name: 'Compte actif : Principal Plateforme' })).toBeDisabled();
+        expect(within(row).queryByRole('button', { name: 'Modifier Principal Plateforme' })).not.toBeInTheDocument();
+    }, 15000);
 });
 
 describe('recherche et filtres', () => {
@@ -248,7 +301,7 @@ describe('son propre compte (A1, G1)', () => {
         await user.type(name, 'Admin Renommé');
         await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
 
-        await waitFor(() => expect(updateUser).toHaveBeenCalledWith(1, expect.objectContaining({ name: 'Admin Renommé', role: 'super_admin' })));
+        await waitFor(() => expect(updateUser).toHaveBeenCalledWith(1, expect.objectContaining({ name: 'Admin Renommé', role: 'admin_compagnie' })));
     });
 
     it('ne permet pas de désactiver son propre compte depuis la liste', async () => {
@@ -307,16 +360,51 @@ describe('fiche du compte (A4)', () => {
     });
 });
 
-describe('cartes des rôles', () => {
-    it('affiche la mention provisoire, les descriptions et les permissions appliquées', async () => {
+describe('groupes d’utilisateurs (étape D)', () => {
+    it('présente les groupes et leurs droits en lecture seule pour un administrateur de compagnie', async () => {
+        const user = userEvent.setup();
         renderApp(PATH);
 
-        expect(await screen.findByText(PROVISIONAL_NOTICE)).toBeInTheDocument();
-        expect(PROVISIONAL_NOTICE).toBe('Répartition provisoire des permissions, en attente de validation par la Direction de DC-KNOWING.');
-        expect(await screen.findByText('Consultation seule des espaces et documents explicitement ouverts à son profil.')).toBeInTheDocument();
+        await user.click(await screen.findByRole('tab', { name: /Groupes d'utilisateurs/ }));
+        const list = await screen.findByRole('region', { name: "Groupes d'accès" });
+        await user.click(within(list).getByRole('button', { name: 'auditeur' }));
 
-        const auditor = screen.getByRole('list', { name: 'Permissions accordées : Auditeur / Lecteur' });
-        expect(within(auditor).getByText('Télécharger des documents')).toBeInTheDocument();
-        expect(within(auditor).queryByText('Gérer les comptes utilisateurs')).not.toBeInTheDocument();
+        const sheet = screen.getByRole('region', { name: 'Fiche du groupe' });
+        expect(within(sheet).getByRole('heading', { name: 'Groupe auditeur (Auditeur / Lecteur)' })).toBeInTheDocument();
+        const download = within(sheet).getByRole('checkbox', { name: /Télécharger des documents/ });
+        expect(download).toBeChecked();
+        expect(download).toBeDisabled();
+        expect(within(sheet).getByRole('checkbox', { name: /Gérer les comptes utilisateurs/ })).not.toBeChecked();
+        expect(await within(sheet).findByText('Awa Koné')).toBeInTheDocument();
+        expect(within(sheet).queryByRole('button', { name: 'Enregistrer' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Nouveau groupe' })).not.toBeInTheDocument();
+    });
+
+    it('permet au Super Administrateur de modifier les droits d’un groupe', async () => {
+        vi.mocked(listRoles).mockResolvedValue({ ...CATALOG, canManage: true });
+        vi.mocked(updateRole).mockResolvedValue(CATALOG.roles[1]!);
+        const user = userEvent.setup();
+        renderApp(PATH);
+
+        await user.click(await screen.findByRole('tab', { name: /Groupes d'utilisateurs/ }));
+        await user.click(within(await screen.findByRole('region', { name: "Groupes d'accès" })).getByRole('button', { name: 'auditeur' }));
+        const sheet = screen.getByRole('region', { name: 'Fiche du groupe' });
+        await user.click(within(sheet).getByRole('checkbox', { name: /Gérer les comptes utilisateurs/ }));
+        await user.click(within(sheet).getByRole('button', { name: 'Enregistrer' }));
+
+        await waitFor(() => expect(vi.mocked(updateRole)).toHaveBeenCalled());
+        const [id, payload] = vi.mocked(updateRole).mock.calls[0]!;
+        expect(id).toBe(7);
+        expect(payload.permissions).toEqual(['documents.download', 'users.manage']);
+        expect(payload).not.toHaveProperty('scope');
+        expect(screen.getByRole('button', { name: 'Nouveau groupe' })).toBeInTheDocument();
+    });
+
+    it('affiche les règles de connexion en consultation', async () => {
+        const user = userEvent.setup();
+        renderApp(PATH);
+
+        await user.click(await screen.findByRole('tab', { name: 'Règles de connexion' }));
+        expect(await screen.findByText('5 échecs consécutifs : compte verrouillé 15 minutes')).toBeInTheDocument();
     });
 });

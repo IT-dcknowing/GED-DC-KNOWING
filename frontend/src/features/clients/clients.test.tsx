@@ -11,6 +11,7 @@ import {
     type Client,
     type ClientListResponse,
 } from '@/api/clients';
+import { listClientExercises } from '@/api/exercises';
 import { renderApp } from '@/test/renderWithRouter';
 
 vi.mock('@/api/auth', () => ({
@@ -29,6 +30,11 @@ vi.mock('@/api/clients', async (importOriginal) => ({
     getClient: vi.fn(),
     createClient: vi.fn(),
     updateClient: vi.fn(),
+}));
+
+vi.mock('@/api/exercises', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@/api/exercises')>()),
+    listClientExercises: vi.fn(),
 }));
 
 const PATH = '/clients';
@@ -119,6 +125,23 @@ beforeEach(() => {
     vi.mocked(fetchCurrentUser).mockReset().mockResolvedValue(ADMIN);
     vi.mocked(listClients).mockReset().mockResolvedValue(listResponse([IVOIRE, BATIR]));
     vi.mocked(getClient).mockReset().mockResolvedValue(IVOIRE);
+    vi.mocked(listClientExercises).mockReset().mockResolvedValue([
+        {
+            id: 1,
+            client_id: 1,
+            annee: 2026,
+            statut: 'actif',
+            statut_label: 'Actif',
+            opened_on: '2026-01-15',
+            date_cloture: null,
+            reopened_at: null,
+            reopen_reason: null,
+            created_at: '2026-01-15T09:00:00+00:00',
+            documents_count: null,
+            archive: null,
+            can: { close: false, reopen: false },
+        },
+    ]);
     vi.mocked(createClient).mockReset();
     vi.mocked(updateClient).mockReset();
 });
@@ -141,7 +164,8 @@ describe('consultation du référentiel', () => {
         const dialog = await screen.findByRole('dialog', { name: 'IVOIRE DISTRIBUTION' });
         expect(within(dialog).getByText('Cocody Riviera 3, Abidjan')).toBeInTheDocument();
         expect(within(dialog).getByText('Adama KONE')).toBeInTheDocument();
-        expect(within(dialog).getByText('Les exercices annuels seront gérés avec le module Exercices.')).toBeInTheDocument();
+        expect(await within(dialog).findByText('2026 · Actif')).toBeInTheDocument();
+        expect(listClientExercises).toHaveBeenCalledWith(1);
         expect(within(dialog).queryByRole('button', { name: 'Modifier' })).not.toBeInTheDocument();
         expect(getClient).toHaveBeenCalledWith(1);
     }, 15000);

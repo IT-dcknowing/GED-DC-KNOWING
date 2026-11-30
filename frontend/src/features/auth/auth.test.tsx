@@ -18,6 +18,10 @@ import { emitAuthEvent } from '@/app/authEvents';
 import { RequirePermission } from '@/app/guards';
 import { renderApp } from '@/test/renderWithRouter';
 
+vi.mock('@/api/dashboard', () => ({
+    fetchDashboard: vi.fn().mockResolvedValue({ scope: 'company', kpis: [], departments: [], activity: null, alerts: [] }),
+}));
+
 vi.mock('@/api/auth', () => ({
     fetchCurrentUser: vi.fn(),
     login: vi.fn(),
@@ -120,7 +124,7 @@ describe('AUTH-01 connexion', () => {
         await fill('Mot de passe', 'MotDePasse2026');
         await userEvent.click(screen.getByRole('button', { name: /se connecter/i }));
 
-        expect(await screen.findByRole('heading', { name: 'Bonjour, Utilisateur Test' })).toBeInTheDocument();
+        expect(await screen.findByRole('heading', { name: 'Bonjour, Utilisateur' })).toBeInTheDocument();
         expect(router.state.location.pathname).toBe('/');
         expect(vi.mocked(login).mock.calls[0]?.[0]).toEqual({ email: 'test@exemple.test', password: 'MotDePasse2026' });
     });
@@ -297,7 +301,7 @@ describe('AUTH-05 modification du mot de passe et session', () => {
 
     it('renvoie vers la connexion avec un message quand la session expire (E1)', async () => {
         const { router } = renderApp('/');
-        await screen.findByRole('heading', { name: 'Bonjour, Utilisateur Test' });
+        await screen.findByRole('heading', { name: 'Bonjour, Utilisateur' });
         vi.mocked(fetchCurrentUser).mockResolvedValue(null);
 
         act(() => emitAuthEvent('session-expired'));
@@ -308,7 +312,7 @@ describe('AUTH-05 modification du mot de passe et session', () => {
 
     it('signale un compte désactivé pendant la session (E3)', async () => {
         renderApp('/');
-        await screen.findByRole('heading', { name: 'Bonjour, Utilisateur Test' });
+        await screen.findByRole('heading', { name: 'Bonjour, Utilisateur' });
         vi.mocked(fetchCurrentUser).mockResolvedValue(null);
 
         act(() => emitAuthEvent('account-disabled'));

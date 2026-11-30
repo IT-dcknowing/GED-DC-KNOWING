@@ -1,5 +1,5 @@
-import { KeyRound, LockOpen, Pencil, User as UserIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { KeyRound, LockOpen, Pencil, ShieldCheck, User as UserIcon } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 
 import type { AdminUser } from '@/api/admin';
 import { apiErrorMessage } from '@/api/client';
@@ -7,7 +7,10 @@ import { FormAlert } from '@/components/form/FormAlert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
+import { ExtraPermissionsSection } from '@/features/admin/users/ExtraPermissionsSection';
+import { TransferPrimaryDialog } from '@/features/admin/users/TransferPrimaryDialog';
 import { useUser } from '@/features/admin/users/useUsersAdmin';
+import { hasPermission, useCurrentUser } from '@/features/auth/useAuth';
 import { formatDateTime } from '@/lib/format';
 
 type UserDetailsDialogProps = {
@@ -31,10 +34,18 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 /** Fiche d'un compte, avec les informations de création (amélioration A4). */
 export function UserDetailsDialog({ userId, onClose, onEdit, onResetPassword, onUnlock, unlocking }: UserDetailsDialogProps) {
     const { data: user, isPending, isError, error } = useUser(userId);
+    const { data: me } = useCurrentUser();
+    const [transferTarget, setTransferTarget] = useState<AdminUser | null>(null);
+
+    // Étape B (M4) : le compte principal n'est modifié que par lui-même ; lui seul transmet son statut.
+    const isSelf = user !== undefined && me?.id === user.id;
+    const protectedPrimary = Boolean(user?.is_primary) && !isSelf;
+    const canTransfer = Boolean(me?.is_primary) && user !== undefined && !isSelf && user.is_active && user.role?.key === 'super_admin';
 
     return (
+        <>
         <Modal
-            open={userId !== null}
+            open={userId !== null && transferTarget === null}
             onClose={onClose}
             icon={UserIcon}
             title={user ? user.name : 'Fiche du compte'}
@@ -48,12 +59,21 @@ export function UserDetailsDialog({ userId, onClose, onEdit, onResetPassword, on
                                 Déverrouiller
                             </Button>
                         )}
-                        <Button variant="secondary" onClick={() => onResetPassword(user)} icon={<KeyRound aria-hidden="true" className="size-4" />}>
-                            Nouveau mot de passe temporaire
-                        </Button>
-                        <Button onClick={() => onEdit(user)} icon={<Pencil aria-hidden="true" className="size-4" />}>
-                            Modifier
-                        </Button>
+                        {canTransfer && (
+                            <Button variant="secondary" onClick={() => setTransferTarget(user)} icon={<ShieldCheck aria-hidden="true" className="size-4" />}>
+                                Transmettre le compte principal
+                            </Button>
+                        )}
+                        {!protectedPrimary && (
+                            <>
+                                <Button variant="secondary" onClick={() => onResetPassword(user)} icon={<KeyRound aria-hidden="true" className="size-4" />}>
+                                    Nouveau mot de passe temporaire
+                                </Button>
+                                <Button onClick={() => onEdit(user)} icon={<Pencil aria-hidden="true" className="size-4" />}>
+                                    Modifier
+                                </Button>
+                            </>
+                        )}
                     </>
                 )
             }
@@ -71,6 +91,7 @@ export function UserDetailsDialog({ userId, onClose, onEdit, onResetPassword, on
                     <Row label="État du compte">
                         <span className="flex flex-wrap gap-1.5">
                             {user.is_active ? <Badge tone="green">Actif</Badge> : <Badge tone="grey">Désactivé</Badge>}
+                            {user.is_primary && <Badge tone="ebene">Compte principal protégé</Badge>}
                             {user.locked_until && <Badge tone="red">Verrouillé jusqu'au {formatDateTime(user.locked_until)}</Badge>}
                         </span>
                     </Row>
@@ -92,6 +113,20 @@ export function UserDetailsDialog({ userId, onClose, onEdit, onResetPassword, on
                     </Row>
                 </dl>
             )}
+            {/* Étape D : pas d'habilitation supplémentaire pour un compte de la plateforme. */}
+            {user && user.company && user.role?.key !== 'super_admin' && (
+                <ExtraPermissionsSection user={user} editable={hasPermission(me, 'habilitations.manage') && !isSelf} />
+            )}
+            {protectedPrimary && (
+                <div className="mt-3.5">
+                    <FormAlert tone="info">
+                        Compte Super Administrateur principal : il ne peut être ni désactivé, ni modifié par un autre compte.
+                    </FormAlert>
+                </div>
+            )}
         </Modal>
+        {/* Fenêtre distincte : la fiche se referme pendant la confirmation, puis réapparaît. */}
+        <TransferPrimaryDialog target={transferTarget} onClose={() => setTransferTarget(null)} />
+        </>
     );
 }

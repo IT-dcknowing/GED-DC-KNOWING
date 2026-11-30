@@ -11,7 +11,7 @@ import { ResetPasswordPage } from '@/features/auth/ResetPasswordPage';
 import { AccessDeniedPage } from '@/features/errors/AccessDeniedPage';
 import { NotFoundPage } from '@/features/errors/NotFoundPage';
 import { RouteErrorPage } from '@/features/errors/RouteErrorPage';
-import { HomePage } from '@/features/home/HomePage';
+import { DashboardPage } from '@/features/dashboard/DashboardPage';
 import { ChangePasswordPage } from '@/features/profile/ChangePasswordPage';
 
 export const routes: RouteObject[] = [
@@ -40,13 +40,17 @@ export const routes: RouteObject[] = [
                     {
                         element: <AppLayout />,
                         children: [
-                            { path: '/', element: <HomePage /> },
+                            { path: '/', element: <DashboardPage /> },
                             { path: '/profil/mot-de-passe', element: <ChangePasswordPage /> },
                             { path: '/acces-refuse', element: <AccessDeniedPage /> },
                             // Module chargé à la demande : son code n'est téléchargé qu'à l'ouverture.
                             { path: '/administration/utilisateurs', lazy: () => import('@/features/admin/users/route') },
+                            { path: '/administration/compagnies', lazy: () => import('@/features/admin/companies/route') },
+                            { path: '/explorateur', lazy: () => import('@/features/explorer/route') },
                             { path: '/clients', lazy: () => import('@/features/clients/route') },
                             { path: '/departements', lazy: () => import('@/features/departments/route') },
+                            { path: '/exercices', lazy: () => import('@/features/exercises/route') },
+                            { path: '/parametres', lazy: () => import('@/features/settings/route') },
                         ],
                     },
                 ],

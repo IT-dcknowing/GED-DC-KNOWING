@@ -1,0 +1,178 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { fetchCurrentUser, type CurrentUser } from '@/api/auth';
+import {
+    createCompany,
+    createCompanyAdministrator,
+    listCompanies,
+    setCompanyActive,
+    updateCompany,
+    type Company,
+    type CompanyListResponse,
+} from '@/api/companies';
+import { renderApp } from '@/test/renderWithRouter';
+
+vi.mock('@/api/auth', () => ({
+    fetchCurrentUser: vi.fn(),
+    login: vi.fn(),
+    logout: vi.fn(),
+    changePassword: vi.fn(),
+    forgotPassword: vi.fn(),
+    resetPassword: vi.fn(),
+}));
+
+vi.mock('@/api/companies', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@/api/companies')>()),
+    listCompanies: vi.fn(),
+    createCompany: vi.fn(),
+    updateCompany: vi.fn(),
+    setCompanyActive: vi.fn(),
+    createCompanyAdministrator: vi.fn(),
+}));
+
+const PATH = '/administration/compagnies';
+const LAZY = { timeout: 10000 };
+
+const PLATFORM: CurrentUser = {
+    id: 1,
+    name: 'Super Admin',
+    email: 'super@exemple.test',
+    role: { key: 'super_admin', label: 'Super Administrateur' },
+    permissions: ['companies.manage', 'users.manage'],
+    department: null,
+    company: null,
+    must_change_password: false,
+    last_login_at: null,
+};
+
+const COMPANY_ADMIN: CurrentUser = {
+    ...PLATFORM,
+    id: 2,
+    name: 'Admin DCK',
+    role: { key: 'admin_compagnie', label: 'Administrateur de compagnie' },
+    permissions: ['users.manage'],
+    company: { id: 1, code: 'DCK', name: 'DC-KNOWING' },
+};
+
+const DCK: Company = {
+    id: 1,
+    code: 'DCK',
+    name: 'DC-KNOWING',
+    rccm: null,
+    dfe: null,
+    address: 'Abidjan',
+    phone: null,
+    email: 'contact@dck.test',
+    is_active: true,
+    users_count: 12,
+    administrators: [{ id: 2, name: 'Admin DCK', email: 'admin@dck.test', is_active: true }],
+    created_at: '2026-11-27T10:00:00+00:00',
+};
+
+function listResponse(data: Company[]): CompanyListResponse {
+    return {
+        data,
+        meta: { current_page: 1, last_page: 1, per_page: 25, total: data.length, from: data.length ? 1 : null, to: data.length || null },
+    };
+}
+
+beforeEach(() => {
+    vi.mocked(fetchCurrentUser).mockReset().mockResolvedValue(PLATFORM);
+    vi.mocked(listCompanies).mockReset().mockResolvedValue(listResponse([DCK]));
+    vi.mocked(createCompany).mockReset();
+    vi.mocked(updateCompany).mockReset();
+    vi.mocked(setCompanyActive).mockReset();
+    vi.mocked(createCompanyAdministrator).mockReset();
+});
+
+describe('module Compagnies', () => {
+    it('affiche les compagnies au Super Administrateur et son menu', async () => {
+        renderApp(PATH);
+
+        expect(await screen.findByRole('heading', { level: 1, name: 'Compagnies' }, LAZY)).toBeInTheDocument();
+        expect(screen.getAllByRole('link', { name: 'Compagnies' })[0]).toHaveAttribute('href', PATH);
+        const table = await screen.findByRole('table');
+        expect(within(table).getByText('DCK')).toBeInTheDocument();
+        expect(within(table).getByText('DC-KNOWING')).toBeInTheDocument();
+        expect(within(table).getByText('Admin DCK')).toBeInTheDocument();
+        expect(within(table).getByText('Active')).toBeInTheDocument();
+        expect(screen.getAllByText('Plateforme GED').length).toBeGreaterThan(0);
+    }, 15000);
+
+    it('refuse le module à un administrateur de compagnie', async () => {
+        vi.mocked(fetchCurrentUser).mockResolvedValue(COMPANY_ADMIN);
+        renderApp(PATH);
+
+        expect(await screen.findByRole('heading', { name: /Accès refusé|accès refusé/i }, LAZY)).toBeInTheDocument();
+        expect(listCompanies).not.toHaveBeenCalled();
+        expect(screen.queryByRole('link', { name: 'Compagnies' })).not.toBeInTheDocument();
+    }, 15000);
+
+    it('crée une compagnie puis propose de créer son administrateur', async () => {
+        const created: Company = { ...DCK, id: 2, code: 'NVC', name: 'Nouveau cabinet', users_count: 0, administrators: [] };
+        vi.mocked(createCompany).mockResolvedValue(created);
+        vi.mocked(createCompanyAdministrator).mockResolvedValue({
+            user: {
+                id: 9,
+                name: 'Admin NVC',
+                email: 'admin@nvc.test',
+                role: { key: 'admin_compagnie', label: 'Administrateur de compagnie' },
+                department: null,
+                company: { id: 2, code: 'NVC', name: 'Nouveau cabinet' },
+                is_active: true,
+                must_change_password: true,
+                locked_until: null,
+                last_login_at: null,
+                password_changed_at: null,
+                created_at: null,
+                created_by: null,
+            },
+            temporaryPassword: 'TempPass2026x',
+        });
+        renderApp(PATH);
+
+        await userEvent.click(await screen.findByRole('button', { name: 'Nouvelle compagnie' }, LAZY));
+        const dialog = await screen.findByRole('dialog', { name: 'Nouvelle compagnie' });
+        await userEvent.type(within(dialog).getByLabelText('Code *'), 'nvc');
+        await userEvent.type(within(dialog).getByLabelText('Nom de la compagnie *'), 'Nouveau cabinet');
+        await userEvent.click(within(dialog).getByRole('button', { name: 'Créer la compagnie' }));
+
+        await waitFor(() => expect(createCompany).toHaveBeenCalledWith(expect.objectContaining({ code: 'NVC', name: 'Nouveau cabinet' })));
+
+        const adminDialog = await screen.findByRole('dialog', { name: 'Ajouter un administrateur' });
+        await userEvent.type(within(adminDialog).getByLabelText('Nom complet *'), 'Admin NVC');
+        await userEvent.type(within(adminDialog).getByLabelText('Adresse e-mail professionnelle *'), 'admin@nvc.test');
+        await userEvent.click(within(adminDialog).getByRole('button', { name: 'Créer l’administrateur' }));
+
+        await waitFor(() => expect(createCompanyAdministrator).toHaveBeenCalledWith(2, { name: 'Admin NVC', email: 'admin@nvc.test' }));
+        expect(await screen.findByText('TempPass2026x')).toBeInTheDocument();
+    }, 20000);
+
+    it('refuse un code de compagnie invalide sans appeler le serveur', async () => {
+        renderApp(PATH);
+
+        await userEvent.click(await screen.findByRole('button', { name: 'Nouvelle compagnie' }, LAZY));
+        const dialog = await screen.findByRole('dialog', { name: 'Nouvelle compagnie' });
+        await userEvent.type(within(dialog).getByLabelText('Code *'), 'D-K');
+        await userEvent.type(within(dialog).getByLabelText('Nom de la compagnie *'), 'Cabinet');
+        await userEvent.click(within(dialog).getByRole('button', { name: 'Créer la compagnie' }));
+
+        expect(await within(dialog).findByText('Le code contient 2 à 10 lettres ou chiffres (ex. DCK).')).toBeInTheDocument();
+        expect(createCompany).not.toHaveBeenCalled();
+    }, 15000);
+
+    it('désactive une compagnie après confirmation', async () => {
+        vi.mocked(setCompanyActive).mockResolvedValue({ ...DCK, is_active: false });
+        renderApp(PATH);
+
+        await userEvent.click(await screen.findByRole('button', { name: 'Désactiver DC-KNOWING' }, LAZY));
+        const dialog = await screen.findByRole('dialog', { name: 'Désactiver la compagnie' });
+        expect(within(dialog).getByText(/seront déconnectés/)).toBeInTheDocument();
+        await userEvent.click(within(dialog).getByRole('button', { name: 'Désactiver' }));
+
+        await waitFor(() => expect(setCompanyActive).toHaveBeenCalledWith(1, false));
+        expect(await screen.findByText('Compagnie désactivée')).toBeInTheDocument();
+    }, 15000);
+});

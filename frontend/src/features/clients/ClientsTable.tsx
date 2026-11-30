@@ -57,7 +57,7 @@ export function ClientsTable({ clients, canManage, onOpen, onEdit }: ClientsTabl
                         return (
                             <tr key={client.id} className="border-b border-line-soft last:border-b-0 hover:bg-sable/45">
                                 <td className="px-3 py-2.5 align-top whitespace-nowrap">
-                                    <span className="inline-flex rounded-[7px] border border-contour/70 bg-sable px-2 py-[3px] font-mono text-[11.5px] font-bold tracking-[0.3px] text-or-brun">
+                                    <span className="inline-flex rounded-md bg-ebene px-2 py-[3px] font-mono text-[11px] font-semibold tracking-[0.3px] whitespace-nowrap text-or-clair">
                                         {client.code}
                                     </span>
                                 </td>

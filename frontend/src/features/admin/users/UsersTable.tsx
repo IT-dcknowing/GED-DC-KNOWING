@@ -1,4 +1,4 @@
-import { Eye, KeyRound, Lock, Pencil } from 'lucide-react';
+import { Eye, KeyRound, Lock, Pencil, ShieldCheck } from 'lucide-react';
 
 import type { AdminUser } from '@/api/admin';
 import { Badge } from '@/components/ui/Badge';
@@ -12,6 +12,8 @@ type UsersTableProps = {
     onOpen: (user: AdminUser) => void;
     onEdit: (user: AdminUser) => void;
     onToggleActive: (user: AdminUser, active: boolean) => void;
+    /** Étape A : le Super Administrateur voit la compagnie de chaque compte. */
+    showCompany?: boolean;
 };
 
 const headerClass =
@@ -20,7 +22,7 @@ const iconButton =
     'inline-flex size-[30px] items-center justify-center rounded-lg border border-transparent text-ink-2 hover:border-line hover:bg-sable hover:text-or-brun';
 
 /** Tableau des comptes (maquette : écran « Utilisateurs et rôles »). */
-export function UsersTable({ users, currentUserId, onOpen, onEdit, onToggleActive }: UsersTableProps) {
+export function UsersTable({ users, currentUserId, onOpen, onEdit, onToggleActive, showCompany = false }: UsersTableProps) {
     return (
         <div className="overflow-x-auto">
             <table className="w-full min-w-[860px] border-collapse text-[13px]">
@@ -59,6 +61,11 @@ export function UsersTable({ users, currentUserId, onOpen, onEdit, onToggleActiv
                                                 {isSelf && <span className="ml-1.5 text-[11px] font-medium text-ink-3">(vous)</span>}
                                             </button>
                                             <span className="block max-w-[260px] truncate text-[11.5px] text-ink-3">{user.email}</span>
+                                            {showCompany && (
+                                                <span className="block max-w-[260px] truncate text-[11.5px] font-semibold text-or-brun">
+                                                    {user.company ? user.company.name : 'Plateforme'}
+                                                </span>
+                                            )}
                                         </div>
                                     </div>
                                 </td>
@@ -84,6 +91,11 @@ export function UsersTable({ users, currentUserId, onOpen, onEdit, onToggleActiv
                                 <td className="px-3 py-2.5">
                                     <div className="flex flex-wrap gap-1.5">
                                         {user.is_active ? <Badge tone="green">Actif</Badge> : <Badge tone="grey">Désactivé</Badge>}
+                                        {user.is_primary && (
+                                            <Badge tone="ebene" icon={<ShieldCheck aria-hidden="true" className="size-3" />} title="Compte Super Administrateur principal : il ne peut être ni désactivé, ni modifié par un autre compte.">
+                                                Compte principal protégé
+                                            </Badge>
+                                        )}
                                         {user.locked_until && (
                                             <Badge tone="red" icon={<Lock aria-hidden="true" className="size-3" />} title={`Verrouillé jusqu'à ${formatDateTime(user.locked_until)}`}>
                                                 Verrouillé jusqu'à {formatTime(user.locked_until)}
@@ -105,15 +117,23 @@ export function UsersTable({ users, currentUserId, onOpen, onEdit, onToggleActiv
                                             checked={user.is_active}
                                             onChange={(active) => onToggleActive(user, active)}
                                             label={`Compte actif : ${user.name}`}
-                                            disabled={isSelf}
-                                            title={isSelf ? 'Vous ne pouvez pas désactiver votre propre compte.' : undefined}
+                                            disabled={isSelf || Boolean(user.is_primary)}
+                                            title={
+                                                user.is_primary
+                                                    ? 'Le compte principal ne peut pas être désactivé.'
+                                                    : isSelf
+                                                      ? 'Vous ne pouvez pas désactiver votre propre compte.'
+                                                      : undefined
+                                            }
                                         />
                                         <button type="button" className={iconButton} onClick={() => onOpen(user)} aria-label={`Fiche de ${user.name}`}>
                                             <Eye aria-hidden="true" className="size-[15px]" />
                                         </button>
-                                        <button type="button" className={iconButton} onClick={() => onEdit(user)} aria-label={`Modifier ${user.name}`}>
-                                            <Pencil aria-hidden="true" className="size-[15px]" />
-                                        </button>
+                                        {(!user.is_primary || isSelf) && (
+                                            <button type="button" className={iconButton} onClick={() => onEdit(user)} aria-label={`Modifier ${user.name}`}>
+                                                <Pencil aria-hidden="true" className="size-[15px]" />
+                                            </button>
+                                        )}
                                     </div>
                                 </td>
                             </tr>

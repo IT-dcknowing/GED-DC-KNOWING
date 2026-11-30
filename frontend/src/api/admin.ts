@@ -13,7 +13,12 @@ export type AdminUser = {
     email: string;
     role: { key: string; label: string } | null;
     department: { id: number; code: string; name: string } | null;
+    company?: { id: number; code: string | null; name: string } | null;
     is_active: boolean;
+    /** Étape B : compte Super Administrateur principal, protégé. */
+    is_primary?: boolean;
+    /** Étape D : habilitations supplémentaires. */
+    extra_permissions?: string[];
     must_change_password: boolean;
     locked_until: string | null;
     last_login_at: string | null;
@@ -27,23 +32,38 @@ export type Paginated<T> = {
     meta: { current_page: number; last_page: number; per_page: number; total: number; from: number | null; to: number | null };
 };
 
-export type PermissionInfo = { key: string; label: string };
+export type PermissionInfo = { key: string; label: string; module?: string; platform_only?: boolean };
+
+export type RoleScope = 'cabinet' | 'departement' | 'nominatif';
 
 export type RoleInfo = {
+    id?: number;
     key: string;
     label: string;
     description: string;
     users_count: number;
     permissions: PermissionInfo[];
+    /** Étape D : groupe système (code figé), portée, droits verrouillés. */
+    is_system?: boolean;
+    scope?: RoleScope;
+    locked?: boolean;
 };
 
-export type RolesCatalog = { roles: RoleInfo[]; permissions: PermissionInfo[] };
+export type RolesCatalog = {
+    roles: RoleInfo[];
+    permissions: PermissionInfo[];
+    modules?: string[];
+    scopes?: { key: RoleScope; label: string }[];
+    /** Le compte peut créer et modifier les groupes (Super Administrateur). */
+    canManage?: boolean;
+};
 
 export type DepartmentRef = { id: number; code: string; name: string };
 
-export type UserFilters = { search?: string; role?: string; status?: '' | 'active' | 'inactive'; page?: number };
+export type UserFilters = { search?: string; role?: string; status?: '' | 'active' | 'inactive'; company_id?: string; page?: number };
 
-export type UserPayload = { name: string; email: string; role: string; department_id: number | null };
+/** company_id : choisie par le Super Administrateur à la création (étape A) ; absente sinon. */
+export type UserPayload = { name: string; email: string; role: string; department_id: number | null; company_id?: number };
 
 export async function listUsers(filters: UserFilters): Promise<Paginated<AdminUser>> {
     const params = Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== '' && value !== undefined));
@@ -90,13 +110,67 @@ export async function unlockUser(id: number): Promise<string> {
 }
 
 export async function listRoles(): Promise<RolesCatalog> {
-    const { data } = await api.get<{ data: RoleInfo[]; meta: { permissions: PermissionInfo[] } }>('/admin/roles');
+    const { data } = await api.get<{
+        data: RoleInfo[];
+        meta: { permissions: PermissionInfo[]; modules?: string[]; scopes?: { key: RoleScope; label: string }[]; can_manage?: boolean };
+    }>('/admin/roles');
 
-    return { roles: data.data, permissions: data.meta.permissions };
+    return {
+        roles: data.data,
+        permissions: data.meta.permissions,
+        modules: data.meta.modules,
+        scopes: data.meta.scopes,
+        canManage: data.meta.can_manage ?? false,
+    };
 }
 
 export async function listDepartments(): Promise<DepartmentRef[]> {
     const { data } = await api.get<{ data: DepartmentRef[] }>('/admin/departments');
+
+    return data.data;
+}
+
+/** Étape B : le compte principal transmet son statut, après confirmation de son mot de passe. */
+export async function transferPrimary(id: number, currentPassword: string): Promise<AdminUser> {
+    const { data } = await api.post<{ data: AdminUser }>(`/admin/users/${id}/transfer-primary`, { current_password: currentPassword });
+
+    return data.data;
+}
+
+/* Étape D : groupes d'utilisateurs, habilitations supplémentaires et règles de connexion. */
+
+export type RolePayload = { key?: string; label: string; description: string | null; scope: RoleScope; permissions: string[] };
+
+export type RoleMember = { id: number; name: string; email: string; is_active: boolean; department: string | null; company: string | null };
+
+export type LoginRule = { key: string; label: string; value: string };
+
+export async function createRole(payload: RolePayload): Promise<RoleInfo> {
+    const { data } = await api.post<{ data: RoleInfo }>('/admin/roles', payload);
+
+    return data.data;
+}
+
+export async function updateRole(id: number, payload: Partial<RolePayload>): Promise<RoleInfo> {
+    const { data } = await api.patch<{ data: RoleInfo }>(`/admin/roles/${id}`, payload);
+
+    return data.data;
+}
+
+export async function listRoleMembers(id: number): Promise<RoleMember[]> {
+    const { data } = await api.get<{ data: RoleMember[] }>(`/admin/roles/${id}/members`);
+
+    return data.data;
+}
+
+export async function updateUserPermissions(id: number, permissions: string[]): Promise<string[]> {
+    const { data } = await api.put<{ data: { extra_permissions: string[] } }>(`/admin/users/${id}/permissions`, { permissions });
+
+    return data.data.extra_permissions;
+}
+
+export async function listLoginRules(): Promise<LoginRule[]> {
+    const { data } = await api.get<{ data: LoginRule[] }>('/admin/login-rules');
 
     return data.data;
 }

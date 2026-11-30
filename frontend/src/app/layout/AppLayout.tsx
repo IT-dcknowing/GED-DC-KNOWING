@@ -1,10 +1,27 @@
-import { Briefcase, Building2, ChevronDown, House, KeyRound, LogOut, Menu, Users, X } from 'lucide-react';
+import {
+    Briefcase,
+    Building,
+    Building2,
+    FolderTree,
+    ChevronDown,
+    ChevronRight,
+    ChevronsLeft,
+    ChevronsRight,
+    KeyRound,
+    LayoutDashboard,
+    Layers,
+    LogOut,
+    Menu,
+    Settings,
+    Users,
+    X,
+} from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ComponentType } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 
 import type { CurrentUser } from '@/api/auth';
 import { canViewDepartments } from '@/api/departments';
-import { BrandMark } from '@/components/ui/BrandMark';
+import { BrandMark, brandInitials } from '@/components/ui/BrandMark';
 import { hasPermission, useCurrentUser, useLogout } from '@/features/auth/useAuth';
 
 type NavItem = {
@@ -24,23 +41,63 @@ type NavGroup = { label: string | null; items: NavItem[] };
  * Les autres (explorateur, validations…) seront ajoutés au fil de leur développement.
  */
 const NAV_GROUPS: NavGroup[] = [
-    { label: null, items: [{ to: '/', label: 'Accueil', icon: House }] },
+    // Groupes de la maquette : Pilotage, Documents, Traitement (validations, archives : à venir), Administration.
+    { label: 'Pilotage', items: [{ to: '/', label: 'Tableau de bord', icon: LayoutDashboard }] },
     {
         label: 'Documents',
         items: [
+            { to: '/explorateur', label: 'Explorateur documentaire', icon: FolderTree, visible: (user) => Boolean(user?.company) },
             { to: '/clients', label: 'Clients', icon: Building2 },
             { to: '/departements', label: 'Départements', icon: Briefcase, visible: canViewDepartments },
+            { to: '/exercices', label: 'Exercices annuels', icon: Layers },
         ],
     },
     {
         label: 'Administration',
-        items: [{ to: '/administration/utilisateurs', label: 'Utilisateurs et rôles', icon: Users, permission: 'users.manage' }],
+        items: [
+            { to: '/administration/compagnies', label: 'Compagnies', icon: Building, permission: 'companies.manage' },
+            { to: '/administration/utilisateurs', label: 'Utilisateurs et rôles', icon: Users, permission: 'users.manage' },
+            {
+                to: '/parametres',
+                label: 'Paramètres',
+                icon: Settings,
+                permission: 'settings.manage',
+                // Réglages d'une compagnie : sans objet pour un compte de la plateforme.
+                visible: (user) => Boolean(user?.company),
+            },
+        ],
     },
 ];
 
+const EXTRA_CRUMBS: Record<string, string> = {
+    '/profil/mot-de-passe': 'Modifier mon mot de passe',
+    '/acces-refuse': 'Accès refusé',
+};
+
+const COLLAPSE_KEY = 'ged.sidebar.collapsed';
+
+function readCollapsed(): boolean {
+    try {
+        return window.localStorage.getItem(COLLAPSE_KEY) === '1';
+    } catch {
+        return false;
+    }
+}
+
 export function AppLayout() {
     const [mobileNavOpen, setMobileNavOpen] = useState(false);
+    const [collapsed, setCollapsed] = useState(readCollapsed);
     const location = useLocation();
+
+    const toggleCollapsed = () =>
+        setCollapsed((value) => {
+            try {
+                window.localStorage.setItem(COLLAPSE_KEY, value ? '0' : '1');
+            } catch {
+                // Préférence non mémorisée : sans conséquence.
+            }
+            return !value;
+        });
 
     useEffect(() => {
         setMobileNavOpen(false);
@@ -55,7 +112,7 @@ export function AppLayout() {
 
     return (
         <div className="min-h-screen lg:flex">
-            <Sidebar className="hidden lg:flex" />
+            <Sidebar className="hidden lg:flex" collapsed={collapsed} onToggleCollapsed={toggleCollapsed} />
 
             {mobileNavOpen && (
                 <div className="fixed inset-0 z-40 lg:hidden">
@@ -79,18 +136,22 @@ export function AppLayout() {
     );
 }
 
-function Sidebar({ className = '', onClose }: { className?: string; onClose?: () => void }) {
+type SidebarProps = { className?: string; onClose?: () => void; collapsed?: boolean; onToggleCollapsed?: () => void };
+
+function Sidebar({ className = '', onClose, collapsed = false, onToggleCollapsed }: SidebarProps) {
     const { data: user } = useCurrentUser();
+    const logoutMutation = useLogout();
+    const navigate = useNavigate();
 
     return (
         <aside
-            className={`bg-wood sticky top-0 h-screen w-64 shrink-0 flex-col border-r border-or/20 lg:flex ${className}`}
+            className={`bg-wood sticky top-0 h-screen shrink-0 flex-col border-r border-or/20 transition-[width] duration-200 lg:flex ${collapsed ? 'w-[78px]' : 'w-64'} ${className}`}
             aria-label="Navigation principale"
         >
-            <div className="flex min-h-16 items-center gap-3 border-b border-contour/15 px-4">
-                <BrandMark />
-                <div className="min-w-0 flex-1">
-                    <p className="font-display text-sm font-extrabold tracking-wide text-[#f6efdd]">DC-KNOWING</p>
+            <div className={`flex min-h-16 items-center gap-3 border-b border-contour/15 ${collapsed ? 'justify-center px-0' : 'px-4'}`}>
+                <BrandMark logoUrl={user?.company?.logo_url ?? null} initials={user?.company ? brandInitials(user.company.name) : user ? 'GE' : 'DC'} />
+                <div className={`min-w-0 flex-1 ${collapsed ? 'hidden' : ''}`}>
+                    <p className="truncate font-display text-sm font-extrabold tracking-wide text-[#f6efdd]">{user?.company?.name ?? (user ? 'Plateforme GED' : 'DC-KNOWING')}</p>
                     <p className="text-[10.5px] tracking-[0.16em] text-contour uppercase">GED · CGA</p>
                 </div>
                 {onClose && (
@@ -113,25 +174,28 @@ function Sidebar({ className = '', onClose }: { className?: string; onClose?: ()
 
                     return (
                         <div key={group.label ?? 'principal'}>
-                            {group.label && (
+                            {group.label && !collapsed && (
                                 <p className="px-2.5 pt-3.5 pb-1.5 text-[10px] tracking-[1.8px] text-contour/70 uppercase">{group.label}</p>
                             )}
+                            {collapsed && <div className="mx-3 my-2.5 border-t border-contour/15" aria-hidden="true" />}
                             <ul className="space-y-0.5">
                                 {items.map(({ to, label, icon: Icon }) => (
                                     <li key={to}>
                                         <NavLink
                                             to={to}
                                             end
+                                            title={collapsed ? label : undefined}
+                                            aria-label={collapsed ? label : undefined}
                                             className={({ isActive }) =>
-                                                `relative flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${
+                                                `relative flex items-center gap-3 rounded-lg text-sm font-medium transition-colors ${collapsed ? 'justify-center py-[11px]' : 'px-2.5 py-2'} ${
                                                     isActive
                                                         ? 'bg-or/15 text-[#f8f1dc] before:absolute before:inset-y-2 before:-left-2.5 before:w-[3px] before:rounded-sm before:bg-or'
                                                         : 'text-[#cfc6ae] hover:bg-contour/10 hover:text-[#f1e9d2]'
                                                 }`
                                             }
                                         >
-                                            <Icon aria-hidden="true" className="size-[17px] text-contour" />
-                                            {label}
+                                            <Icon aria-hidden="true" className="size-[17px] shrink-0 text-contour" />
+                                            {!collapsed && label}
                                         </NavLink>
                                     </li>
                                 ))}
@@ -140,7 +204,71 @@ function Sidebar({ className = '', onClose }: { className?: string; onClose?: ()
                     );
                 })}
             </nav>
+
+            {/* Pied de la barre latérale (maquette : .sidebar-foot) : profil, déconnexion, réduction du menu. */}
+            {user && (
+                <div className={`flex items-center gap-2.5 border-t border-contour/15 p-3 ${collapsed ? 'flex-col' : ''}`}>
+                    <span
+                        aria-hidden="true"
+                        className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-[9px] border border-or-brun/35 bg-linear-135 from-sable to-contour text-[11px] font-bold text-ebene"
+                    >
+                        {initials(user.name)}
+                    </span>
+                    {!collapsed && (
+                        <div className="min-w-0 flex-1">
+                            <b className="block truncate text-[12.5px] font-semibold text-[#EFE7D0]">{user.name}</b>
+                            <span className="block truncate text-[11px] text-contour/75">{user.role?.label ?? 'Aucun rôle'}</span>
+                        </div>
+                    )}
+                    <button
+                        type="button"
+                        title="Se déconnecter"
+                        aria-label="Se déconnecter"
+                        disabled={logoutMutation.isPending}
+                        onClick={() => logoutMutation.mutate(undefined, { onSettled: () => navigate('/connexion', { replace: true }) })}
+                        className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-contour/20 text-contour/80 hover:bg-contour/10 hover:text-or-clair"
+                    >
+                        <LogOut aria-hidden="true" className="size-[15px]" />
+                    </button>
+                    {onToggleCollapsed && (
+                        <button
+                            type="button"
+                            title={collapsed ? 'Déplier le menu' : 'Réduire le menu'}
+                            aria-label={collapsed ? 'Déplier le menu' : 'Réduire le menu'}
+                            onClick={onToggleCollapsed}
+                            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-contour/20 text-contour/80 hover:bg-contour/10 hover:text-or-clair"
+                        >
+                            {collapsed ? <ChevronsRight aria-hidden="true" className="size-[15px]" /> : <ChevronsLeft aria-hidden="true" className="size-[15px]" />}
+                        </button>
+                    )}
+                </div>
+            )}
         </aside>
+    );
+}
+
+/** Fil d'Ariane (maquette : .crumbs) : nom de la GED puis la page courante. */
+function Breadcrumbs() {
+    const { data: user } = useCurrentUser();
+    const { pathname } = useLocation();
+    const current =
+        NAV_GROUPS.flatMap((group) => group.items).find((item) => item.to === pathname)?.label ?? EXTRA_CRUMBS[pathname] ?? null;
+    const root = user?.company ? `GED ${user.company.name}` : 'Plateforme GED';
+
+    return (
+        <nav aria-label="Fil d'Ariane" className="hidden min-w-0 flex-1 items-center gap-1 sm:flex">
+            <Link to="/" className={`rounded-md px-1.5 py-1 text-[13px] whitespace-nowrap hover:bg-sable hover:text-or-brun ${current === null || pathname === '/' ? 'font-semibold text-ebene' : 'text-ink-2'}`}>
+                {root}
+            </Link>
+            {current && pathname !== '/' && (
+                <>
+                    <ChevronRight aria-hidden="true" className="size-3 shrink-0 text-contour" />
+                    <span aria-current="page" className="truncate px-1.5 py-1 text-[13px] font-semibold text-ebene">
+                        {current}
+                    </span>
+                </>
+            )}
+        </nav>
     );
 }
 
@@ -155,6 +283,8 @@ function Topbar({ onOpenNav }: { onOpenNav: () => void }) {
             >
                 <Menu aria-hidden="true" className="size-4" />
             </button>
+
+            <Breadcrumbs />
 
             <div className="ml-auto flex min-w-0 items-center">
                 <UserMenu />

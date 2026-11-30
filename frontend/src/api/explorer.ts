@@ -1,0 +1,182 @@
+import { api } from '@/api/client';
+
+/*
+| Explorateur documentaire (maquette du module documents, décisions X1 à X7 du 29/11/2026).
+| Le serveur décide de la visibilité et des actions permises (champs « can »).
+*/
+
+export type Space = 'client' | 'cabinet';
+
+export type ExplorerClient = { id: number; code: string; name: string; inbox_count: number; exercises: number[] };
+
+export type FolderKind = 'client' | 'inbox' | 'permanent' | 'exercise' | 'category' | 'space' | 'free';
+
+export type ExplorerFolder = {
+    id: number;
+    parent_id: number | null;
+    name: string;
+    code: string | null;
+    kind: FolderKind;
+    model_key: string | null;
+    level: number;
+    restricted: boolean;
+    read_only: boolean;
+    custom: boolean;
+    documents_count: number;
+    accepts_documents: boolean;
+    can: { add_folder: boolean; rename: boolean; move: boolean; delete: boolean };
+};
+
+export type TreeMeta = { max_level: number; can_upload: boolean; can_manage_folders: boolean };
+
+export type DocumentTypeOption = {
+    id: number;
+    code: string;
+    name: string;
+    group: string | null;
+    space: Space;
+    target: string | null;
+    cabinet_only: boolean;
+    requires_validation: boolean;
+};
+
+export type ExplorerDocument = {
+    id: number;
+    name: string;
+    label: string;
+    tiers: string | null;
+    amount: number | null;
+    document_date: string | null;
+    status: string;
+    space: Space;
+    folder_id: number;
+    client: { id: number; code: string; name: string } | null;
+    type: { id: number; code: string; name: string } | null;
+    depositor: string | null;
+    deposited_at: string | null;
+    versions_count: number;
+    file: { extension: string; mime_type: string; size_bytes: number; original_name: string; scan_status: string; previewable: boolean } | null;
+    /** Corbeille (lot 3.6). */
+    deleted_at?: string | null;
+    deleted_by?: string | null;
+    can: { download: boolean; move: boolean; delete?: boolean; restore?: boolean };
+};
+
+export type DepositPayload = {
+    space: Space;
+    client_id: number | null;
+    document_type_id: number;
+    exercise: number | null;
+    folder_id: number | null;
+    document_date: string;
+    tiers: string;
+    label: string;
+    amount: string;
+    files: File[];
+};
+
+export async function listExplorerClients(): Promise<{ clients: ExplorerClient[]; cabinet: boolean }> {
+    const { data } = await api.get<{ data: ExplorerClient[]; meta: { cabinet: boolean } }>('/explorer/clients');
+
+    return { clients: data.data, cabinet: data.meta.cabinet };
+}
+
+export async function fetchTree(space: Space, clientId: number | null): Promise<{ folders: ExplorerFolder[]; meta: TreeMeta }> {
+    const { data } = await api.get<{ data: ExplorerFolder[]; meta: TreeMeta }>('/explorer/tree', {
+        params: { space, client_id: space === 'client' ? clientId : undefined },
+    });
+
+    return { folders: data.data, meta: data.meta };
+}
+
+export async function listDocumentTypes(): Promise<DocumentTypeOption[]> {
+    const { data } = await api.get<{ data: DocumentTypeOption[] }>('/explorer/types');
+
+    return data.data;
+}
+
+export async function listDocuments(params: { folder_id?: number; space?: Space; client_id?: number | null; q?: string }): Promise<ExplorerDocument[]> {
+    const { data } = await api.get<{ data: ExplorerDocument[] }>('/explorer/documents', { params });
+
+    return data.data;
+}
+
+export async function depositDocuments(payload: DepositPayload): Promise<{ documents: ExplorerDocument[]; folderId: number }> {
+    const form = new FormData();
+    form.append('space', payload.space);
+    if (payload.client_id) form.append('client_id', String(payload.client_id));
+    form.append('document_type_id', String(payload.document_type_id));
+    if (payload.exercise) form.append('exercise', String(payload.exercise));
+    if (payload.folder_id) form.append('folder_id', String(payload.folder_id));
+    form.append('document_date', payload.document_date);
+    if (payload.tiers.trim()) form.append('tiers', payload.tiers.trim());
+    if (payload.label.trim()) form.append('label', payload.label.trim());
+    const amount = payload.amount.replace(/\D/g, '');
+    if (amount) form.append('amount', amount);
+    payload.files.forEach((file) => form.append('files[]', file));
+
+    const { data } = await api.post<{ data: ExplorerDocument[]; folder_id: number }>('/documents', form);
+
+    return { documents: data.data, folderId: data.folder_id };
+}
+
+export async function moveDocument(id: number, destinationId: number): Promise<ExplorerDocument> {
+    const { data } = await api.post<{ data: ExplorerDocument }>(`/documents/${id}/move`, { destination_id: destinationId });
+
+    return data.data;
+}
+
+export async function deleteDocument(id: number, reason: string): Promise<void> {
+    await api.delete(`/documents/${id}`, { data: { reason: reason.trim() || null } });
+}
+
+export async function restoreDocument(id: number): Promise<ExplorerDocument> {
+    const { data } = await api.post<{ data: ExplorerDocument }>(`/documents/${id}/restore`);
+
+    return data.data;
+}
+
+export async function listTrash(space: Space, clientId: number | null): Promise<ExplorerDocument[]> {
+    const { data } = await api.get<{ data: ExplorerDocument[] }>('/explorer/trash', {
+        params: { space, client_id: space === 'client' ? clientId : undefined },
+    });
+
+    return data.data;
+}
+
+export async function createFolder(parentId: number, name: string): Promise<void> {
+    await api.post('/folders', { parent_id: parentId, name });
+}
+
+export async function renameFolder(id: number, name: string): Promise<void> {
+    await api.patch(`/folders/${id}`, { name });
+}
+
+export async function moveFolder(id: number, destinationId: number): Promise<void> {
+    await api.post(`/folders/${id}/move`, { destination_id: destinationId });
+}
+
+export async function deleteFolder(id: number): Promise<void> {
+    await api.delete(`/folders/${id}`);
+}
+
+/** Adresses servies par l'API (cookie de session) : visionneuse et téléchargement. */
+export const previewUrl = (id: number) => `/api/v1/documents/${id}/preview`;
+export const downloadUrl = (id: number) => `/api/v1/documents/${id}/download`;
+
+export function formatSize(bytes: number): string {
+    if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} Ko`;
+
+    return `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} Mo`;
+}
+
+export function formatAmount(amount: number | null): string {
+    if (amount === null) return '';
+
+    return `${new Intl.NumberFormat('fr-FR').format(amount).replace(/ | /g, ' ')} FCFA`;
+}
+
+/** Libellé affiché d'un dossier : code et nom (« 01 Juridique »), comme dans la maquette. */
+export function folderLabel(folder: Pick<ExplorerFolder, 'code' | 'name'>): string {
+    return folder.code ? `${folder.code} ${folder.name}` : folder.name;
+}

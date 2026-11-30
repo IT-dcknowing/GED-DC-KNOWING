@@ -5,7 +5,21 @@ import { FormAlert } from '@/components/form/FormAlert';
 import { roleIcon } from '@/features/admin/users/roleIcons';
 import { useRoles } from '@/features/admin/users/useUsersAdmin';
 
-export const PROVISIONAL_NOTICE = 'Répartition provisoire des permissions, en attente de validation par la Direction de DC-KNOWING.';
+export const ROLE_MATRIX_NOTICE = 'Matrice d\'accès validée le 25 novembre 2026.';
+
+/**
+ * Modules réellement ouverts dans l'application aujourd'hui, par rôle.
+ * Les permissions des modules à venir restent visibles plus bas sur la carte.
+ */
+const AVAILABLE_MODULES: Record<string, string[]> = {
+    super_admin: ['Utilisateurs', 'Départements', 'Clients', 'Exercices annuels'],
+    directeur: ['Départements', 'Clients', 'Exercices annuels'],
+    resp_ged: ['Départements', 'Clients', 'Exercices annuels'],
+    resp_dept: ['Départements (le sien)', 'Clients (son département)', 'Exercices (son département)'],
+    collaborateur: ['Clients (son département)', 'Exercices (son département)'],
+    stagiaire: [],
+    auditeur: [],
+};
 
 /**
  * Les 7 rôles, leur description et les permissions réellement appliquées par l'application
@@ -24,8 +38,8 @@ export function RoleCards() {
             <div className="mb-3.5 flex items-start gap-2.5 rounded-[11px] border border-contour bg-sable px-3.5 py-[11px] text-[12.5px] text-[#6e5610]">
                 <Info aria-hidden="true" className="mt-px size-4 shrink-0" />
                 <p>
-                    <strong>{PROVISIONAL_NOTICE}</strong> Les droits présentés ci-dessous sont ceux actuellement appliqués par
-                    l'application.
+                    <strong>{ROLE_MATRIX_NOTICE}</strong> Les permissions listées sont celles enregistrées pour chaque rôle.
+                    Les modules ouverts aujourd'hui figurent sur chaque carte.
                 </p>
             </div>
 
@@ -38,6 +52,7 @@ export function RoleCards() {
                         const Icon = roleIcon(role.key);
                         const granted = new Set(role.permissions.map((p) => p.key));
                         const notGranted = data.permissions.filter((p) => !granted.has(p.key));
+                        const modules = AVAILABLE_MODULES[role.key] ?? [];
 
                         return (
                             <li key={role.key} className="rounded-xl border border-line-soft bg-white p-4 shadow-[0_1px_2px_rgba(26,26,26,0.05),0_2px_8px_-4px_rgba(26,26,26,0.08)]">
@@ -54,6 +69,23 @@ export function RoleCards() {
                                     </div>
                                 </div>
                                 <p className="mb-2.5 text-xs leading-relaxed text-ink-2">{role.description}</p>
+
+                                <div className="mb-2.5">
+                                    <p className="mb-1 text-[10px] font-bold tracking-[0.6px] text-ink-3 uppercase">
+                                        Modules ouverts aujourd'hui
+                                    </p>
+                                    {modules.length > 0 ? (
+                                        <ul aria-label={`Modules accessibles : ${role.label}`} className="flex flex-wrap gap-1.5">
+                                            {modules.map((module) => (
+                                                <li key={module} className="rounded-[6px] border border-line-soft bg-sable px-2 py-0.5 text-[10.5px] font-semibold text-ink-2">
+                                                    {module}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    ) : (
+                                        <p className="text-[11px] text-ink-3">Aucun module métier. Accès nominatif prévu au lot 2.4.</p>
+                                    )}
+                                </div>
 
                                 <ul aria-label={`Permissions accordées : ${role.label}`} className="space-y-1">
                                     {role.permissions.map((permission) => (

@@ -162,7 +162,7 @@ export function ClientFormDialog({ client, departments, onClose, onSaved }: Clie
                 <FormAlert tone="info">
                     {editing
                         ? "Le code du client n'est pas modifiable. Les départements associés partagent le même dossier (RG-07)."
-                        : 'Le code sera généré par le serveur (CLI-0001). Le dossier documentaire sera créé avec le module Documents.'}
+                        : 'Le code sera généré par le serveur (CLI-0001), avec le dossier documentaire du client et l’exercice de l’année en cours.'}
                 </FormAlert>
 
                 <div className="grid gap-x-3 sm:grid-cols-2">

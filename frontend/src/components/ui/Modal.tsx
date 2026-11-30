@@ -11,7 +11,8 @@ type ModalProps = {
     subtitle?: string;
     icon: LucideIcon;
     tone?: Tone;
-    size?: 'md' | 'lg';
+    /** drawer : panneau latéral droit de la maquette (.drawer, 440 px). */
+    size?: 'md' | 'lg' | 'drawer';
     /** Pied de fenêtre (boutons). */
     footer?: ReactNode;
     /** Note discrète à gauche du pied de fenêtre. */
@@ -33,6 +34,7 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select
  */
 export function Modal({ open, onClose, title, subtitle, icon: Icon, tone = 'dark', size = 'md', footer, note, children }: ModalProps) {
     const titleId = useId();
+    const drawer = size === "drawer";
     const panelRef = useRef<HTMLDivElement>(null);
     const onCloseRef = useRef(onClose);
     onCloseRef.current = onClose;
@@ -80,7 +82,7 @@ export function Modal({ open, onClose, title, subtitle, icon: Icon, tone = 'dark
 
     return createPortal(
         <div
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-ebene/45 p-2.5 backdrop-blur-sm sm:p-6"
+            className={`fixed inset-0 z-[100] flex bg-ebene/45 backdrop-blur-sm ${drawer ? "justify-end" : "items-center justify-center p-2.5 sm:p-6"}`}
             onMouseDown={(event) => event.target === event.currentTarget && onClose()}
         >
             <div
@@ -88,7 +90,7 @@ export function Modal({ open, onClose, title, subtitle, icon: Icon, tone = 'dark
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby={titleId}
-                className={`flex max-h-[calc(100vh-20px)] w-full flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-[0_24px_60px_-20px_rgba(26,26,26,0.35)] sm:max-h-[calc(100vh-48px)] ${size === 'lg' ? 'max-w-[760px]' : 'max-w-[560px]'}`}
+                className={`flex w-full flex-col overflow-hidden bg-white shadow-[0_24px_60px_-20px_rgba(26,26,26,0.35)] ${drawer ? "h-full border-l border-line sm:w-[440px] sm:max-w-[94vw]" : `max-h-[calc(100vh-20px)] rounded-2xl border border-line sm:max-h-[calc(100vh-48px)] ${size === "lg" ? "max-w-[760px]" : "max-w-[560px]"}`}`}
             >
                 <div className="flex items-center gap-3 border-b border-line-soft bg-linear-to-b from-sable to-white px-5 py-4">
                     <span className={`inline-flex size-[38px] shrink-0 items-center justify-center rounded-[11px] ${ICON_TONES[tone]}`}>
@@ -110,7 +112,7 @@ export function Modal({ open, onClose, title, subtitle, icon: Icon, tone = 'dark
                     </button>
                 </div>
 
-                <div className="overflow-auto px-5 py-[18px]">{children}</div>
+                <div className={`overflow-auto px-5 py-[18px] ${drawer ? "flex-1" : ""}`}>{children}</div>
 
                 {(footer || note) && (
                     <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-line-soft bg-naturel px-5 py-3.5">

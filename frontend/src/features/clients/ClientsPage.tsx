@@ -153,9 +153,9 @@ export function ClientsPage() {
 
             <div className="mt-3.5 flex gap-2 rounded-xl border border-contour/60 bg-sable px-3.5 py-2.5 text-[12.5px] text-ink-2">
                 <span>
-                    <strong className="font-semibold text-ebene">Dossier documentaire :</strong> la création d’un client générera son
+                    <strong className="font-semibold text-ebene">Dossier documentaire :</strong> la création d’un client génère son
                     dossier à partir du modèle <span className="font-mono text-[11.5px]">_MODELE_DOSSIER_CLIENT</span> (A_PERMANENT et
-                    B_EXERCICES), avec le module Documents.
+                    B_EXERCICES), ainsi que l’exercice de l’année en cours et ses 7 rubriques.
                 </span>
             </div>
 

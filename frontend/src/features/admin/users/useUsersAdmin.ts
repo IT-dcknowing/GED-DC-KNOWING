@@ -1,13 +1,20 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import {
+    createRole,
     createUser,
+    listLoginRules,
+    listRoleMembers,
+    updateRole,
+    updateUserPermissions,
+    type RolePayload,
     getUser,
     listDepartments,
     listRoles,
     listUsers,
     resetUserPassword,
     setUserActive,
+    transferPrimary,
     unlockUser,
     updateUser,
     type UserFilters,
@@ -89,4 +96,56 @@ export function useUnlockUser() {
     const invalidate = useInvalidate();
 
     return useMutation({ mutationFn: unlockUser, onSuccess: invalidate });
+}
+
+/** Étape B : transmission du statut de compte principal ; le profil connecté est rechargé. */
+export function useTransferPrimary() {
+    const invalidate = useInvalidate();
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        mutationFn: ({ id, currentPassword }: { id: number; currentPassword: string }) => transferPrimary(id, currentPassword),
+        onSuccess: async () => {
+            await invalidate();
+            await queryClient.invalidateQueries({ queryKey: ['auth'] });
+        },
+    });
+}
+
+/* Étape D : groupes, membres, habilitations supplémentaires, règles de connexion. */
+
+export function useRoleMembers(roleId: number | null) {
+    return useQuery({
+        queryKey: [...KEYS.roles, 'members', roleId ?? 0],
+        queryFn: () => listRoleMembers(roleId as number),
+        enabled: roleId !== null,
+    });
+}
+
+export function useCreateRole() {
+    const invalidate = useInvalidate();
+
+    return useMutation({ mutationFn: (payload: RolePayload) => createRole(payload), onSuccess: invalidate });
+}
+
+export function useUpdateRole() {
+    const invalidate = useInvalidate();
+
+    return useMutation({
+        mutationFn: ({ id, payload }: { id: number; payload: Partial<RolePayload> }) => updateRole(id, payload),
+        onSuccess: invalidate,
+    });
+}
+
+export function useUpdateUserPermissions() {
+    const invalidate = useInvalidate();
+
+    return useMutation({
+        mutationFn: ({ id, permissions }: { id: number; permissions: string[] }) => updateUserPermissions(id, permissions),
+        onSuccess: invalidate,
+    });
+}
+
+export function useLoginRules() {
+    return useQuery({ queryKey: ['admin', 'login-rules'], queryFn: listLoginRules, staleTime: 10 * 60 * 1000 });
 }

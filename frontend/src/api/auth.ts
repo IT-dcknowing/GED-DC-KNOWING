@@ -9,6 +9,9 @@ export type CurrentUser = {
     role: { key: string; label: string } | null;
     permissions: string[];
     department: { id: number; code: string; name: string } | null;
+    /** Compagnie du compte (étape A) ; null pour un compte de la plateforme (Super Administrateur). */
+    company?: { id: number; code: string | null; name: string; logo_url?: string | null } | null;
+    is_primary?: boolean;
     must_change_password: boolean;
     last_login_at: string | null;
 };
