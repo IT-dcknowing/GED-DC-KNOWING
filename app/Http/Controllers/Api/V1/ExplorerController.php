@@ -1,0 +1,218 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Enums\FolderKind;
+use App\Enums\PermissionName;
+use App\Http\Controllers\Controller;
+use App\Http\Resources\DocumentResource;
+use App\Models\Client;
+use App\Models\Document;
+use App\Models\DocumentType;
+use App\Models\Folder;
+use App\Models\User;
+use App\Services\Organisation\FolderService;
+use App\Support\DocumentTree;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+
+/**
+ * Explorateur documentaire (maquette du module documents) : Espace Clients et Espace Cabinet.
+ */
+class ExplorerController extends Controller
+{
+    public function __construct(private readonly FolderService $folders) {}
+
+    /**
+     * Clients du périmètre, avec le nombre de documents « À classer ».
+     */
+    public function clients(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $this->denyPlatform($user);
+
+        $clients = Client::query()->visibleTo($user)->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name']);
+        $inbox = Folder::query()->whereIn('client_id', $clients->pluck('id'))->where('kind', FolderKind::Inbox)
+            ->withCount('documents')->pluck('documents_count', 'client_id');
+        $years = Folder::query()->whereIn('client_id', $clients->pluck('id'))->where('model_key', DocumentTree::EXERCISE)
+            ->get(['client_id', 'name'])->groupBy('client_id')
+            ->map(fn ($rows) => $rows->map(fn (Folder $f) => (int) substr($f->name, 3))->sortDesc()->values());
+
+        return response()->json([
+            'data' => $clients->map(fn (Client $client) => [
+                'id' => $client->id,
+                'code' => $client->code,
+                'name' => $client->name,
+                'inbox_count' => (int) ($inbox[$client->id] ?? 0),
+                'exercises' => $years[$client->id] ?? [],
+            ])->values(),
+            'meta' => ['cabinet' => Folder::query()->visibleTo($user)->where('space', 'cabinet')->exists()],
+        ]);
+    }
+
+    /**
+     * Arborescence visible d'un client ou de l'Espace Cabinet (liste à plat, triée), avec les actions permises.
+     */
+    public function tree(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $this->denyPlatform($user);
+
+        $data = $request->validate([
+            'space' => ['required', Rule::in(['client', 'cabinet'])],
+            'client_id' => ['required_if:space,client', 'nullable', 'integer'],
+        ]);
+
+        $query = Folder::query()->visibleTo($user)->where('space', $data['space']);
+
+        if ($data['space'] === 'client') {
+            $client = Client::query()->visibleTo($user)->findOrFail($data['client_id']);
+            $this->folders->createForClient($client);
+            $query->where('client_id', $client->id);
+        }
+
+        $folders = $query->withCount('documents')->orderBy('depth')->orderBy('position')->orderBy('name')->get();
+        $visibleIds = $folders->pluck('id')->flip();
+        $canManage = $user->checkPermissionTo(PermissionName::FoldersCreate->value);
+
+        return response()->json([
+            'data' => $folders
+                // Un dossier dont le parent est masqué (restreint) n'est pas affiché.
+                ->filter(fn (Folder $f) => $f->parent_id === null || $visibleIds->has($f->parent_id))
+                ->map(fn (Folder $f) => $this->present($f, $canManage))
+                ->values(),
+            'meta' => [
+                'max_level' => $data['space'] === 'cabinet' ? DocumentTree::CABINET_MAX_LEVEL : DocumentTree::CLIENT_MAX_LEVEL,
+                'can_upload' => $user->checkPermissionTo(PermissionName::DocumentsUpload->value),
+                'can_manage_folders' => $canManage,
+            ],
+        ]);
+    }
+
+    /**
+     * Types du dépôt guidé, avec leur dossier de rangement.
+     */
+    public function types(Request $request): JsonResponse
+    {
+        $this->denyPlatform($request->user());
+
+        $types = DocumentType::query()->with('category:id,name')->orderBy('position')->orderBy('name')->get();
+
+        return response()->json(['data' => $types->map(fn (DocumentType $t) => [
+            'id' => $t->id,
+            'code' => $t->code,
+            'name' => $t->name,
+            'group' => $t->category?->name,
+            'space' => $t->space,
+            'target' => $t->target,
+            'cabinet_only' => (bool) $t->cabinet_only,
+            'requires_validation' => (bool) $t->requires_validation,
+        ])->values()]);
+    }
+
+    /**
+     * Documents d'un dossier, ou résultat d'une recherche dans un espace.
+     */
+    public function documents(Request $request): AnonymousResourceCollection
+    {
+        $user = $request->user();
+        $this->denyPlatform($user);
+
+        $data = $request->validate([
+            'folder_id' => ['nullable', 'integer'],
+            'space' => ['nullable', Rule::in(['client', 'cabinet'])],
+            'client_id' => ['nullable', 'integer'],
+            'q' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $query = Document::query()->visibleTo($user)->with(['client', 'type', 'depositor', 'currentVersion']);
+
+        if (! empty($data['folder_id'])) {
+            Gate::authorize('view', Folder::query()->findOrFail($data['folder_id']));
+            $query->where('folder_id', $data['folder_id']);
+        } else {
+            $query->where('space', $data['space'] ?? 'client')
+                ->when($data['client_id'] ?? null, fn ($q, $id) => $q->where('client_id', $id));
+        }
+
+        if (filled($data['q'] ?? null)) {
+            $term = '%'.str_replace(['%', '_'], ['\%', '\_'], mb_strtolower($data['q'])).'%';
+            $query->where(fn ($q) => $q->whereRaw('lower(stored_name) like ?', [$term])
+                ->orWhereRaw('lower(label) like ?', [$term])
+                ->orWhereRaw('lower(tiers) like ?', [$term]));
+        }
+
+        return DocumentResource::collection($query->orderByDesc('document_date')->orderByDesc('id')->limit(500)->get());
+    }
+
+    /**
+     * Corbeille d'un client ou de l'Espace Cabinet : documents supprimés logiquement, dans des
+     * dossiers visibles par le compte, les plus récents d'abord (lot 3.6).
+     */
+    public function trash(Request $request): AnonymousResourceCollection
+    {
+        $user = $request->user();
+        $this->denyPlatform($user);
+
+        $data = $request->validate([
+            'space' => ['required', Rule::in(['client', 'cabinet'])],
+            'client_id' => ['required_if:space,client', 'nullable', 'integer'],
+        ]);
+
+        $documents = Document::withoutGlobalScope('not_deleted')
+            ->whereNotNull('deleted_at')
+            ->visibleTo($user)
+            ->where('space', $data['space'])
+            ->when($data['space'] === 'client', fn ($q) => $q->where('client_id', $data['client_id']))
+            ->with(['client', 'type', 'depositor', 'currentVersion'])
+            ->orderByDesc('deleted_at')
+            ->limit(500)
+            ->get();
+
+        return DocumentResource::collection($documents);
+    }
+
+    /**
+     * Le compte de la plateforme n'accède à aucun contenu documentaire (D4).
+     */
+    private function denyPlatform(User $user): void
+    {
+        if ($user->isPlatformAccount()) {
+            throw new AccessDeniedHttpException('Le compte de la plateforme n\'accède pas au contenu documentaire.');
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function present(Folder $folder, bool $canManage): array
+    {
+        $max = $this->folders->maxLevel($folder);
+        $free = $folder->kind === FolderKind::Free;
+
+        return [
+            'id' => $folder->id,
+            'parent_id' => $folder->parent_id,
+            'name' => $folder->name,
+            'code' => $folder->code,
+            'kind' => $folder->kind->value,
+            'model_key' => $folder->model_key,
+            'level' => $folder->level,
+            'restricted' => $folder->permission !== null,
+            'read_only' => $folder->is_read_only,
+            'custom' => $free,
+            'documents_count' => (int) $folder->documents_count,
+            'accepts_documents' => $folder->acceptsDocuments() && ! $folder->is_read_only,
+            'can' => [
+                'add_folder' => $canManage && $folder->kind !== FolderKind::Inbox && ! $folder->is_read_only && $folder->level < $max,
+                'rename' => $canManage && $folder->isRenamable(),
+                'move' => $canManage && $free,
+                'delete' => $canManage && $free,
+            ],
+        ];
+    }
+}

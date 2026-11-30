@@ -1,0 +1,385 @@
+<?php
+
+namespace App\Services\Organisation;
+
+use App\Enums\AuditEvent;
+use App\Enums\FolderKind;
+use App\Models\Client;
+use App\Models\Document;
+use App\Models\DocumentType;
+use App\Models\DocumentVersion;
+use App\Models\Folder;
+use App\Models\User;
+use App\Services\Security\AuditLogger;
+use App\Support\DocumentTree;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Dépôt guidé et classement des documents (lot 3.2, maquette du module documents, X3, X4).
+ *
+ * Le type de document détermine le dossier de rangement : pour un client, la rubrique du
+ * modèle (dans l'exercice choisi si besoin), éventuellement un de ses sous-dossiers ; pour
+ * l'Espace Cabinet, la rubrique proposée par le type ou un autre dossier choisi.
+ */
+class DocumentService
+{
+    public function __construct(
+        private readonly DocumentStorageService $storage,
+        private readonly DocumentNamingService $naming,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    /**
+     * Dossier de rangement d'un dépôt.
+     *
+     * @param  array{space: string, client_id?: int|null, document_type_id: int, exercise?: int|null, folder_id?: int|null}  $data
+     */
+    public function resolveTarget(array $data, User $actor): Folder
+    {
+        $type = DocumentType::query()->findOrFail($data['document_type_id']);
+
+        if ($type->space !== $data['space']) {
+            throw ValidationException::withMessages(['document_type_id' => 'Ce type ne correspond pas à l\'espace choisi.']);
+        }
+
+        if ($data['space'] === 'cabinet') {
+            $folder = Folder::query()->where('space', 'cabinet')->find($data['folder_id'] ?? null)
+                ?? Folder::query()->where('space', 'cabinet')->where('model_key', $type->target)->whereNull('parent_id')->first();
+        } else {
+            $client = Client::query()->visibleTo($actor)->find($data['client_id'] ?? null);
+
+            if ($client === null) {
+                throw ValidationException::withMessages(['client_id' => 'Choisissez un client de votre périmètre.']);
+            }
+
+            $base = $this->modelFolder($client, (string) $type->target, $data['exercise'] ?? null);
+            $folder = $base;
+
+            if (! empty($data['folder_id']) && (int) $data['folder_id'] !== $base->id) {
+                $folder = Folder::query()->where('client_id', $client->id)->withinPath($base->path)->find($data['folder_id']);
+
+                if ($folder === null) {
+                    throw ValidationException::withMessages(['folder_id' => 'Le sous-dossier doit appartenir à la rubrique du type choisi.']);
+                }
+            }
+        }
+
+        if ($folder === null) {
+            throw ValidationException::withMessages(['folder_id' => 'Choisissez le dossier de rangement.']);
+        }
+
+        $this->ensureWritable($folder, $actor);
+
+        return $folder;
+    }
+
+    /**
+     * Dépose un ou plusieurs fichiers dans un dossier.
+     *
+     * @param  list<UploadedFile>  $files
+     * @param  array{document_type_id: int, document_date: string, tiers?: string|null, label?: string|null, amount?: int|null}  $data
+     * @return list<Document>
+     */
+    public function deposit(Folder $folder, array $files, array $data, User $actor): array
+    {
+        $type = DocumentType::query()->findOrFail($data['document_type_id']);
+        $owner = $folder->isCabinet() ? DocumentNamingService::CABINET_OWNER : (string) $folder->client?->code;
+
+        // Tous les fichiers sont contrôlés avant d'en enregistrer un seul.
+        foreach ($files as $file) {
+            $this->storage->check($file);
+            $this->ensureNotDuplicate($folder, (string) hash_file('sha256', $file->getRealPath()));
+        }
+
+        $documents = [];
+
+        foreach ($files as $file) {
+            $label = count($files) === 1 && filled($data['label'] ?? null)
+                ? (string) $data['label']
+                : pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
+            $stored = $this->storage->store($file, (int) $folder->company_id);
+
+            try {
+                $documents[] = DB::transaction(function () use ($folder, $type, $data, $label, $stored, $owner, $actor) {
+                    $name = $this->uniqueName($folder, $this->naming->name(
+                        $data['document_date'], $owner, $type->code, $data['tiers'] ?? null, $label, $stored['extension'],
+                    ));
+
+                    $document = Document::create([
+                        'company_id' => $folder->company_id,
+                        'space' => $folder->space,
+                        'client_id' => $folder->client_id,
+                        'folder_id' => $folder->id,
+                        'document_type_id' => $type->id,
+                        'stored_name' => $name,
+                        'label' => mb_substr($label, 0, 160),
+                        'tiers' => filled($data['tiers'] ?? null) ? mb_substr((string) $data['tiers'], 0, 120) : null,
+                        'amount' => $data['amount'] ?? null,
+                        'document_date' => $data['document_date'],
+                        'status' => Document::STATUS_DEPOSITED,
+                        'versions_count' => 1,
+                        'depositor_id' => $actor->id,
+                    ]);
+
+                    $version = DocumentVersion::create($stored + [
+                        'document_id' => $document->id,
+                        'version_number' => 1,
+                        'stored_name' => $name,
+                        'scan_status' => 'non_analyse',
+                        'uploader_id' => $actor->id,
+                        'created_at' => now(),
+                    ]);
+
+                    $document->forceFill(['current_version_id' => $version->id])->save();
+
+                    $this->audit->log(AuditEvent::DocumentDeposited, true, details: [
+                        'document' => $document->auditReference(),
+                        'folder' => $folder->auditReference(),
+                        'type' => $type->code,
+                        'size_bytes' => $stored['size_bytes'],
+                    ], actor: $actor);
+
+                    return $document;
+                });
+            } catch (\Throwable $e) {
+                Storage::disk(DocumentStorageService::DISK)->delete($stored['storage_path']);
+
+                throw $e;
+            }
+        }
+
+        return $documents;
+    }
+
+    /**
+     * Nouvelle version depuis la fiche (lot 3.3, RG-09) : la version précédente est conservée et
+     * reste téléchargeable ; la fiche (type, date, tiers, libellé) ne change pas (INC-07). Le nom
+     * garde sa base et prend l'extension du nouveau fichier si le format change.
+     */
+    public function addVersion(Document $document, UploadedFile $file, string $note, User $actor): Document
+    {
+        $folder = $document->folder;
+
+        if ($folder->is_read_only) {
+            throw ValidationException::withMessages(['file' => 'Le document est dans un exercice clôturé : aucune nouvelle version n\'est possible.']);
+        }
+
+        $sha256 = (string) hash_file('sha256', $file->getRealPath());
+
+        if ($document->currentVersion?->sha256 === $sha256) {
+            throw ValidationException::withMessages(['file' => 'Ce fichier est identique à la version courante.']);
+        }
+
+        try {
+            $this->storage->check($file);
+            $this->ensureNotDuplicate($folder, $sha256);
+        } catch (ValidationException $e) {
+            // Les contrôles du dépôt parlent de « files » : ici, le champ s'appelle « file ».
+            throw ValidationException::withMessages(['file' => collect($e->errors())->flatten()->first()]);
+        }
+
+        $stored = $this->storage->store($file, (int) $document->company_id);
+
+        try {
+            return DB::transaction(function () use ($document, $folder, $note, $stored, $actor) {
+                // Verrou : deux envois simultanés ne prennent pas le même numéro de version.
+                $locked = Document::query()->lockForUpdate()->findOrFail($document->id);
+                $number = (int) DocumentVersion::query()->where('document_id', $locked->id)->max('version_number') + 1;
+
+                $name = $locked->stored_name;
+                $extension = $stored['extension'];
+
+                if (strtolower(pathinfo($name, PATHINFO_EXTENSION)) !== $extension) {
+                    $name = $this->uniqueName($folder, pathinfo($name, PATHINFO_FILENAME).'.'.$extension, $locked->id);
+                }
+
+                $version = DocumentVersion::create($stored + [
+                    'document_id' => $locked->id,
+                    'version_number' => $number,
+                    'stored_name' => $name,
+                    'scan_status' => 'non_analyse',
+                    'note' => mb_substr(trim($note), 0, 500),
+                    'uploader_id' => $actor->id,
+                    'created_at' => now(),
+                ]);
+
+                // Le statut ne change pas tant que le circuit de validation n'existe pas (phase 4).
+                $locked->forceFill([
+                    'current_version_id' => $version->id,
+                    'versions_count' => $number,
+                    'stored_name' => $name,
+                ])->save();
+
+                $this->audit->log(AuditEvent::DocumentVersionAdded, true, details: [
+                    'document' => $locked->auditReference(),
+                    'version' => $number,
+                    'note' => $version->note,
+                    'size_bytes' => $stored['size_bytes'],
+                ], actor: $actor);
+
+                return $locked;
+            });
+        } catch (\Throwable $e) {
+            Storage::disk(DocumentStorageService::DISK)->delete($stored['storage_path']);
+
+            throw $e;
+        }
+    }
+
+    public function move(Document $document, Folder $destination, User $actor): Document
+    {
+        $source = $document->folder;
+
+        if ($destination->space !== $source->space || $destination->client_id !== $source->client_id) {
+            throw ValidationException::withMessages(['destination_id' => 'Le document reste dans le même dossier client ou dans l\'Espace Cabinet.']);
+        }
+
+        if ($destination->id === $source->id) {
+            throw ValidationException::withMessages(['destination_id' => 'Le document est déjà dans ce dossier.']);
+        }
+
+        if ($source->is_read_only) {
+            throw ValidationException::withMessages(['destination_id' => 'Le document est dans un exercice clôturé.']);
+        }
+
+        $this->ensureWritable($destination, $actor);
+
+        $document->forceFill(['folder_id' => $destination->id])->save();
+
+        $this->audit->log(AuditEvent::DocumentMoved, true, details: [
+            'document' => $document->auditReference(),
+            'from' => $source->auditReference(),
+            'to' => $destination->auditReference(),
+        ], actor: $actor);
+
+        return $document->fresh();
+    }
+
+    /**
+     * Suppression logique (lot 3.6) : le document part à la corbeille, son fichier est conservé.
+     * Aucune suppression définitive tant que les durées de conservation ne sont pas fixées (X6).
+     */
+    public function trash(Document $document, User $actor, ?string $reason = null): void
+    {
+        if ($document->folder->is_read_only) {
+            throw ValidationException::withMessages(['document' => 'Le document est dans un exercice clôturé : il ne peut pas être supprimé.']);
+        }
+
+        $document->forceFill(['deleted_at' => now(), 'deleted_by' => $actor->id])->save();
+
+        $this->audit->log(AuditEvent::DocumentDeleted, true, details: [
+            'document' => $document->auditReference(),
+            'folder' => $document->folder->auditReference(),
+            'reason' => filled($reason) ? mb_substr((string) $reason, 0, 300) : null,
+        ], actor: $actor);
+    }
+
+    /**
+     * Restauration depuis la corbeille (MAN-04), dans son dossier d'origine.
+     */
+    public function restore(Document $document, User $actor): Document
+    {
+        $folder = $document->folder;
+
+        if ($folder->is_read_only) {
+            throw ValidationException::withMessages(['document' => 'Le dossier d\'origine est en lecture seule (exercice clôturé).']);
+        }
+
+        // Un document portant le même nom a pu être déposé depuis : le restauré prend un suffixe.
+        $name = $this->uniqueName($folder, $document->stored_name);
+        $document->forceFill(['deleted_at' => null, 'deleted_by' => null, 'stored_name' => $name])->save();
+
+        $this->audit->log(AuditEvent::DocumentRestored, true, details: [
+            'document' => $document->auditReference(),
+            'folder' => $folder->auditReference(),
+        ], actor: $actor);
+
+        return $document;
+    }
+
+    public function logAccess(Document $document, User $actor, bool $download, ?DocumentVersion $version = null): void
+    {
+        $this->audit->log($download ? AuditEvent::DocumentDownloaded : AuditEvent::DocumentViewed, true, details: array_filter([
+            'document' => $document->auditReference(),
+            // Ancienne version téléchargée depuis l'historique (lot 3.3).
+            'version' => $version?->version_number,
+        ], fn ($value) => $value !== null), actor: $actor);
+    }
+
+    /**
+     * Rubrique du modèle d'un client pour une clé (« ex/pc/ach » dans l'exercice choisi, « perm/jur », « inbox »).
+     */
+    private function modelFolder(Client $client, string $target, ?int $exercise): Folder
+    {
+        $root = Folder::query()->where('client_id', $client->id)->whereNull('parent_id')->first();
+
+        if ($root === null) {
+            throw ValidationException::withMessages(['client_id' => 'Le dossier de ce client n\'existe pas encore.']);
+        }
+
+        $scope = $root;
+
+        if (str_starts_with($target, DocumentTree::EXERCISE.'/')) {
+            $scope = Folder::query()->where('parent_id', $root->id)->where('model_key', DocumentTree::EXERCISE)
+                ->where('name', DocumentTree::exerciseName((int) $exercise))->first();
+
+            if ($scope === null) {
+                throw ValidationException::withMessages(['exercise' => 'Choisissez un exercice ouvert pour ce client.']);
+            }
+        }
+
+        $folder = Folder::query()->where('client_id', $client->id)->where('model_key', $target)
+            ->withinPath($scope->path)->first();
+
+        if ($folder === null) {
+            throw ValidationException::withMessages(['document_type_id' => 'La rubrique de ce type est introuvable pour ce client.']);
+        }
+
+        return $folder;
+    }
+
+    private function ensureWritable(Folder $folder, User $actor): void
+    {
+        if (! Gate::forUser($actor)->allows('view', $folder)) {
+            throw ValidationException::withMessages(['folder_id' => 'Ce dossier ne fait pas partie de votre périmètre.']);
+        }
+
+        if (! $folder->acceptsDocuments()) {
+            throw ValidationException::withMessages(['folder_id' => 'Choisissez une rubrique : ce dossier ne reçoit pas directement de document.']);
+        }
+
+        if ($folder->is_read_only) {
+            throw ValidationException::withMessages(['folder_id' => 'Ce dossier est en lecture seule (exercice clôturé).']);
+        }
+    }
+
+    private function ensureNotDuplicate(Folder $folder, string $sha256): void
+    {
+        $exists = DocumentVersion::query()->where('sha256', $sha256)
+            ->whereHas('document', fn ($q) => $q->where('folder_id', $folder->id))
+            ->exists();
+
+        if ($exists) {
+            throw ValidationException::withMessages(['files' => 'Ce fichier a déjà été déposé dans ce dossier.']);
+        }
+    }
+
+    private function uniqueName(Folder $folder, string $name, ?int $exceptId = null): string
+    {
+        $base = pathinfo($name, PATHINFO_FILENAME);
+        $extension = pathinfo($name, PATHINFO_EXTENSION);
+        $candidate = $name;
+        $taken = fn (string $value) => Document::query()->where('folder_id', $folder->id)->where('stored_name', $value)
+            ->when($exceptId, fn ($q) => $q->whereKeyNot($exceptId))->exists();
+
+        for ($i = 2; $taken($candidate); $i++) {
+            $candidate = $base.'-'.$i.'.'.$extension;
+        }
+
+        return $candidate;
+    }
+}

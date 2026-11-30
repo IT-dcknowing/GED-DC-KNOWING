@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import {
+    addVersion,
     createFolder,
     deleteFolder,
     deleteDocument,
@@ -10,6 +11,7 @@ import {
     listDocumentTypes,
     listExplorerClients,
     listTrash,
+    listVersions,
     moveDocument,
     moveFolder,
     renameFolder,
@@ -24,6 +26,7 @@ const KEYS = {
     tree: (space: Space, clientId: number | null) => ['explorer', 'tree', space, clientId] as const,
     types: ['explorer', 'types'] as const,
     documents: (params: object) => ['explorer', 'documents', params] as const,
+    versions: (id: number) => ['explorer', 'versions', id] as const,
 };
 
 export function useExplorerClients(enabled = true) {
@@ -103,4 +106,15 @@ export function useTrashMutations() {
         remove: useMutation({ mutationFn: ({ id, reason }: { id: number; reason: string }) => deleteDocument(id, reason), onSuccess: invalidate }),
         restore: useMutation({ mutationFn: (id: number) => restoreDocument(id), onSuccess: invalidate }),
     };
+}
+
+/** Historique des versions d'un document (lot 3.3). */
+export function useDocumentVersions(documentId: number) {
+    return useQuery({ queryKey: KEYS.versions(documentId), queryFn: () => listVersions(documentId) });
+}
+
+export function useAddVersion() {
+    const invalidate = useInvalidate();
+
+    return useMutation({ mutationFn: ({ id, file, note }: { id: number; file: File; note: string }) => addVersion(id, file, note), onSuccess: invalidate });
 }

@@ -18,7 +18,8 @@ import { FolderMenu, type FolderAction } from '@/features/explorer/FolderMenu';
 import { FolderTree } from '@/features/explorer/FolderTree';
 import { DeleteDocumentDialog, TrashDialog } from '@/features/explorer/TrashDialogs';
 import { ancestors, buildIndex, height } from '@/features/explorer/tree';
-import { useExplorerClients, useFolderDocuments, useFolderMutations, useMoveDocument, useSearchDocuments, useTrashMutations, useTree } from '@/features/explorer/useExplorer';
+import { useAddVersion, useExplorerClients, useFolderDocuments, useFolderMutations, useMoveDocument, useSearchDocuments, useTrashMutations, useTree } from '@/features/explorer/useExplorer';
+import { NewVersionDialog } from '@/features/explorer/VersionDialogs';
 import { serverFieldErrors } from '@/lib/serverErrors';
 
 const card = 'rounded-xl border border-line-soft bg-white shadow-[0_1px_2px_rgba(26,26,26,0.05),0_2px_8px_-4px_rgba(26,26,26,0.08)]';
@@ -56,6 +57,8 @@ export function ExplorerPage() {
     const [toTrash, setToTrash] = useState<ExplorerDocument | null>(null);
     const [trashOpen, setTrashOpen] = useState(false);
     const [trashError, setTrashError] = useState<string | null>(null);
+    const [versionOf, setVersionOf] = useState<ExplorerDocument | null>(null);
+    const [versionError, setVersionError] = useState<string | null>(null);
 
     useEffect(() => {
         if (clientId === null && clients.length > 0) setClientId(clients[0]!.id);
@@ -77,6 +80,7 @@ export function ExplorerPage() {
     const mutations = useFolderMutations();
     const moveDoc = useMoveDocument();
     const trashMutations = useTrashMutations();
+    const addVersion = useAddVersion();
 
     // Ouverture d'un client : on déplie 00_PERMANENT et l'exercice le plus récent.
     useEffect(() => {
@@ -475,6 +479,7 @@ export function ExplorerPage() {
                                 onClose={() => setSelected(null)}
                                 onView={() => setViewing(selected)}
                                 onMove={moveSelected}
+                                onNewVersion={() => { setVersionError(null); setVersionOf(selected); }}
                                 onDelete={() => { setTrashError(null); setToTrash(selected); }}
                             />
                         )}
@@ -500,6 +505,27 @@ export function ExplorerPage() {
                                 setSelected(null);
                             },
                             onError: (error) => setTrashError(errorText(error)),
+                        },
+                    )
+                }
+            />
+
+            <NewVersionDialog
+                document={versionOf}
+                loading={addVersion.isPending}
+                error={versionError}
+                onClose={() => setVersionOf(null)}
+                onSubmit={(file, note) =>
+                    versionOf &&
+                    addVersion.mutate(
+                        { id: versionOf.id, file, note },
+                        {
+                            onSuccess: (result) => {
+                                toast({ tone: 'success', title: result.message, message: result.document.name });
+                                setVersionOf(null);
+                                setSelected(result.document);
+                            },
+                            onError: (error) => setVersionError(errorText(error)),
                         },
                     )
                 }

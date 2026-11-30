@@ -59,7 +59,7 @@ export type ExplorerDocument = {
     /** Corbeille (lot 3.6). */
     deleted_at?: string | null;
     deleted_by?: string | null;
-    can: { download: boolean; move: boolean; delete?: boolean; restore?: boolean };
+    can: { download: boolean; move: boolean; add_version?: boolean; delete?: boolean; restore?: boolean };
 };
 
 export type DepositPayload = {
@@ -126,6 +126,35 @@ export async function moveDocument(id: number, destinationId: number): Promise<E
     return data.data;
 }
 
+/** Ligne de l'historique des versions (lot 3.3). */
+export type DocumentVersionItem = {
+    id: number;
+    number: number;
+    name: string;
+    original_name: string;
+    extension: string;
+    size_bytes: number;
+    note: string | null;
+    uploader: string | null;
+    created_at: string | null;
+    current: boolean;
+};
+
+export async function listVersions(id: number): Promise<DocumentVersionItem[]> {
+    const { data } = await api.get<{ data: DocumentVersionItem[] }>(`/documents/${id}/versions`);
+
+    return data.data;
+}
+
+export async function addVersion(id: number, file: File, note: string): Promise<{ document: ExplorerDocument; message: string }> {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('note', note.trim());
+    const { data } = await api.post<{ data: ExplorerDocument; message: string }>(`/documents/${id}/versions`, form);
+
+    return { document: data.data, message: data.message };
+}
+
 export async function deleteDocument(id: number, reason: string): Promise<void> {
     await api.delete(`/documents/${id}`, { data: { reason: reason.trim() || null } });
 }
@@ -163,6 +192,7 @@ export async function deleteFolder(id: number): Promise<void> {
 /** Adresses servies par l'API (cookie de session) : visionneuse et téléchargement. */
 export const previewUrl = (id: number) => `/api/v1/documents/${id}/preview`;
 export const downloadUrl = (id: number) => `/api/v1/documents/${id}/download`;
+export const versionDownloadUrl = (id: number, versionId: number) => `/api/v1/documents/${id}/versions/${versionId}/download`;
 
 export function formatSize(bytes: number): string {
     if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} Ko`;

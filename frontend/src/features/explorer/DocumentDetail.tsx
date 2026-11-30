@@ -1,9 +1,10 @@
-import { ArrowRightLeft, Download, Eye, Trash2, X } from 'lucide-react';
+import { ArrowRightLeft, Download, Eye, GitBranch, Trash2, X } from 'lucide-react';
 
 import { downloadUrl, formatAmount, formatSize, type ExplorerDocument } from '@/api/explorer';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { FileBadge } from '@/features/explorer/DocumentsTable';
+import { VersionHistory } from '@/features/explorer/VersionDialogs';
 import { formatDate, formatDateTime } from '@/lib/format';
 
 const SCAN: Record<string, string> = {
@@ -23,6 +24,7 @@ export function DocumentDetail({
     onClose,
     onView,
     onMove,
+    onNewVersion,
     onDelete,
 }: {
     document: ExplorerDocument;
@@ -30,6 +32,7 @@ export function DocumentDetail({
     onClose: () => void;
     onView: () => void;
     onMove: () => void;
+    onNewVersion: () => void;
     onDelete: () => void;
 }) {
     const rows: [string, string | null][] = [
@@ -90,6 +93,11 @@ export function DocumentDetail({
                             Déplacer
                         </Button>
                     )}
+                    {document.can.add_version && (
+                        <Button size="sm" variant="secondary" onClick={onNewVersion} icon={<GitBranch aria-hidden="true" className="size-3.5" />}>
+                            Nouvelle version
+                        </Button>
+                    )}
                     {document.can.delete && (
                         <Button size="sm" variant="secondary" onClick={onDelete} icon={<Trash2 aria-hidden="true" className="size-3.5" />}>
                             Supprimer
@@ -111,6 +119,7 @@ export function DocumentDetail({
                         <Badge tone="grey">Déposé</Badge>
                     </div>
                 )}
+                <VersionHistory document={document} />
             </div>
         </aside>
     );

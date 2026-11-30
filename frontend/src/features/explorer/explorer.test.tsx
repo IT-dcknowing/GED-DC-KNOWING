@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fetchCurrentUser, type CurrentUser } from '@/api/auth';
 import {
+    addVersion,
     deleteDocument,
     depositDocuments,
     fetchTree,
@@ -11,6 +12,7 @@ import {
     listDocumentTypes,
     listExplorerClients,
     listTrash,
+    listVersions,
     restoreDocument,
     type ExplorerDocument,
     type ExplorerFolder,
@@ -36,6 +38,8 @@ vi.mock('@/api/explorer', async (importOriginal) => ({
     deleteDocument: vi.fn(),
     restoreDocument: vi.fn(),
     listTrash: vi.fn(),
+    listVersions: vi.fn(),
+    addVersion: vi.fn(),
 }));
 
 const LAZY = { timeout: 10000 };
@@ -116,6 +120,10 @@ beforeEach(() => {
     vi.mocked(deleteDocument).mockReset().mockResolvedValue();
     vi.mocked(restoreDocument).mockReset();
     vi.mocked(listTrash).mockReset().mockResolvedValue([]);
+    vi.mocked(listVersions).mockReset().mockResolvedValue([
+        { id: 21, number: 1, name: DOC.name, original_name: 'scan.pdf', extension: 'pdf', size_bytes: 120000, note: null, uploader: 'Awa Koné', created_at: '2026-04-02T10:00:00+00:00', current: true },
+    ]);
+    vi.mocked(addVersion).mockReset();
 });
 
 describe('Explorateur documentaire', () => {
@@ -146,7 +154,7 @@ describe('Explorateur documentaire', () => {
         const sheet = screen.getByRole('complementary', { name: 'Fiche du document' });
         expect(within(sheet).getByText('Orange CI')).toBeInTheDocument();
         expect(within(sheet).getByText('45 000 FCFA')).toBeInTheDocument();
-        expect(within(sheet).getByRole('link', { name: /Télécharger/ })).toHaveAttribute('href', '/api/v1/documents/11/download');
+        expect(within(sheet).getByRole('link', { name: 'Télécharger' })).toHaveAttribute('href', '/api/v1/documents/11/download');
     }, 20000);
 
     it('propose le type et le nom calculé au dépôt depuis la rubrique', async () => {
@@ -204,5 +212,39 @@ describe('Explorateur documentaire', () => {
         await user.click(within(list).getByRole('button', { name: 'Restaurer' }));
         await waitFor(() => expect(restoreDocument).toHaveBeenCalledWith(11));
         expect(await screen.findByText('Document restauré')).toBeInTheDocument();
+    }, 30000);
+
+    it('dépose une nouvelle version depuis la fiche avec une note obligatoire', async () => {
+        const user = userEvent.setup();
+        vi.mocked(listDocuments).mockResolvedValue([{ ...DOC, can: { ...DOC.can, add_version: true } }]);
+        vi.mocked(addVersion).mockResolvedValue({ document: { ...DOC, versions_count: 2 }, message: 'Version 2 enregistrée.' });
+        renderApp(PATH);
+
+        const tree = await screen.findByRole('tree', { name: 'Arborescence' }, LAZY);
+        await user.click(within(tree).getByRole('button', { name: '01 Achats' }));
+        await user.click(await screen.findByRole('button', { name: DOC.name }));
+
+        const sheet = screen.getByRole('complementary', { name: 'Fiche du document' });
+        const history = await within(sheet).findByRole('region', { name: 'Historique des versions' });
+        expect(await within(history).findByText(/dépôt initial/)).toBeInTheDocument();
+        expect(within(history).getByRole('link', { name: 'Télécharger la version v1' })).toHaveAttribute('href', '/api/v1/documents/11/versions/21/download');
+
+        await user.click(within(sheet).getByRole('button', { name: 'Nouvelle version' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Nouvelle version v2' });
+        await user.click(within(dialog).getByRole('button', { name: 'Enregistrer la version v2' }));
+        expect(await within(dialog).findByText('Choisissez le fichier de la nouvelle version.')).toBeInTheDocument();
+
+        const file = new File(['date;montant'], 'releve.csv', { type: 'text/csv' });
+        await user.upload(dialog.querySelector('input[type="file"]') as HTMLInputElement, file);
+        expect(within(dialog).getByText(/prendra l'extension .csv/)).toBeInTheDocument();
+        await user.type(within(dialog).getByRole('textbox'), 'abc');
+        await user.click(within(dialog).getByRole('button', { name: 'Enregistrer la version v2' }));
+        expect(await within(dialog).findByText(/5 caractères au moins/)).toBeInTheDocument();
+        expect(addVersion).not.toHaveBeenCalled();
+
+        await user.type(within(dialog).getByRole('textbox'), ' : correction du solde');
+        await user.click(within(dialog).getByRole('button', { name: 'Enregistrer la version v2' }));
+        await waitFor(() => expect(addVersion).toHaveBeenCalledWith(11, file, 'abc : correction du solde'));
+        expect(await screen.findByText('Version 2 enregistrée.')).toBeInTheDocument();
     }, 30000);
 });
