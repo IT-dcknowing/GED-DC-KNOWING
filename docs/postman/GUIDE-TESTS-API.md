@@ -1,12 +1,12 @@
 # GED-DC-KNOWING : guide des tests de l'API avec Postman
 
-Ce guide permet de récupérer le projet, d'installer le backend Laravel en local et d'exécuter la collection Postman qui vérifie les fonctionnalités **réellement développées** à ce jour : l'**authentification**, l'**administration des comptes**, les **départements** et les **clients**. Les autres modules de la GED (explorateur, documents, validations, archives…) ne sont pas encore implémentés et n'ont donc aucune requête dans la collection.
+Ce guide permet de récupérer le projet, d'installer le backend Laravel en local et d'exécuter la collection Postman qui vérifie les fonctionnalités **réellement développées** à ce jour : l'**authentification**, l'**administration des comptes**, les **départements**, les **clients**, l'**arborescence documentaire**, les **exercices annuels** et la **gestion de plusieurs compagnies**. Les autres modules de la GED (documents, validations, archives, explorateur…) ne sont pas encore implémentés et n'ont donc aucune requête dans la collection.
 
 Fichiers concernés, tous dans `docs/postman/` :
 
 | Fichier | Rôle |
 |---------|------|
-| `GED-DC-KNOWING-API.postman_collection.json` | Collection : 136 requêtes et leurs tests automatiques |
+| `GED-DC-KNOWING-API.postman_collection.json` | Collection : 302 requêtes et leurs tests automatiques |
 | `GED-DC-KNOWING-LOCAL.postman_environment.json` | Environnement local : adresse du backend, comptes de test |
 | `scripts/build-collection.mjs` | Source de la collection et de l'environnement (voir section 13) |
 | `GUIDE-TESTS-API.md` | Ce guide |
@@ -96,7 +96,9 @@ Le dernier seeder crée les comptes ci-dessous. **Relancez-le avant chaque exéc
 
 | Adresse e-mail | Mot de passe | Rôle | État initial | Utilisé par |
 |----------------|--------------|------|--------------|-------------|
-| `postman.admin@postman.test` | `PostmanAdmin2026` | Super Administrateur | actif | dossier 05 (administration) |
+| `postman.admin@postman.test` | `PostmanAdmin2026` | Administrateur de compagnie (DC-KNOWING) | actif | dossier 05 (administration), départements, clients |
+| `postman.plateforme@postman.test` | `PostmanPlateforme2026` | Super Administrateur (plateforme, sans compagnie) | actif | MULTI-COMPAGNIES |
+| `postman.autre@postman.test` | `PostmanAutre2026` | Administrateur de compagnie (compagnie de test PMTEST) | actif | MULTI-COMPAGNIES |
 | `postman.collaborateur@postman.test` | `PostmanCollab2026` | Collaborateur | actif | dossiers 02 et 08 |
 | `postman.directeur@postman.test` | `PostmanDirect2026` | Directeur du Cabinet | actif | dossier 10 (journal d'audit), CLIENTS |
 | `postman.desactive@postman.test` | `PostmanInactif2026` | Collaborateur | **désactivé** | dossiers 03 et 09 |
@@ -104,6 +106,7 @@ Le dernier seeder crée les comptes ci-dessous. **Relancez-le avant chaque exéc
 | `postman.verrouillage@postman.test` | `PostmanVerrou2026` | Collaborateur | actif | dossiers 04 à 06 (verrouillage), DEP.09 à DEP.11, CLIENTS |
 | `postman.reinit@postman.test` | `PostmanReinit2026` | Collaborateur | actif | dossiers 09 et 11 (mot de passe oublié) |
 | `postman.responsable@postman.test` | `PostmanRespDep2026` | Responsable de Département | actif, responsable du département de test | dossier DÉPARTEMENTS |
+| `postman.ged@postman.test` | `PostmanGed2026` | Responsable GED | actif | ARBORESCENCE (Direction, RH) |
 
 L'adresse `postman.inconnu@postman.test` n'a volontairement aucun compte : elle sert aux tests « adresse inconnue ».
 
@@ -149,6 +152,45 @@ Le dossier **CLIENTS (lot 2.1)** vient ensuite. Il peut aussi être exécuté se
 - CLI.17 à CLI.21 : le Directeur voit tout le cabinet, mais ne peut ni créer ni modifier un client ;
 - CLI.22 à CLI.27 : le Collaborateur ne voit que son département (C3), consulte la fiche autorisée, reçoit un refus hors périmètre et ne peut pas créer de client.
 
+Le dossier **ARBORESCENCE (lot 2.2)** vient ensuite. Il peut aussi être exécuté seul (`-i "ARBORESCENCE (lot 2.2)"`). Il vérifie :
+
+- ARB.03 à ARB.07 : la création d'un client génère son dossier `CLI-…_NOM`, avec A_PERMANENT (A1 à A4) et B_EXERCICES, et le fil d'Ariane ;
+- ARB.08 à ARB.10 : la création de dossiers aux niveaux 3 et 4, puis le refus au-delà de 4 niveaux (Q-05) ;
+- ARB.11 et ARB.12 : le refus d'un dossier de niveau 2 (CDC 4.3) et d'un doublon ;
+- ARB.13 à ARB.16 : le Directeur voit `00_DIRECTION` et `03_RH_CABINET` ;
+- ARB.17 à ARB.19 : le Responsable GED voit `00_DIRECTION` mais pas `03_RH_CABINET` ;
+- ARB.20 à ARB.22 : le Super Administrateur n'a aucun accès au contenu restreint par défaut ;
+- ARB.23 à ARB.26 : le Collaborateur est refusé sur les espaces restreints et ne peut pas créer de dossier.
+
+Le dossier **EXERCICES (lot 2.3)** vient ensuite. Il peut aussi être exécuté seul (`-i "EXERCICES (lot 2.3)"`). Il vérifie :
+
+- EX.03 et EX.04 : la création d’un client ouvre l’exercice de l’année en cours, avec son dossier (Q-10) ;
+- EX.05 à EX.08 : la création manuelle d’une année passée et de ses 7 rubriques, le refus d’un doublon et d’une année future ;
+- EX.09 : la liste, sa recherche et les actions permises indiquées pour chaque exercice ;
+- EX.10 à EX.13 : la clôture refusée avant le 1er janvier N+1, la clôture de l’année passée avec dossier en lecture seule, le refus d’y créer un dossier et d’une seconde clôture ;
+- EX.14 à EX.16 : la réouverture refusée sans motif, puis acceptée avec motif et tracée au journal ;
+- EX.18 à EX.21 : le Collaborateur consulte sans pouvoir créer ni clôturer ;
+- EX.23 à EX.25 : le Responsable de Département crée un exercice pour un client de son département, sans pouvoir clôturer ;
+- EX.27 et EX.28 : le Directeur clôture ; EX.30 : accès refusé sans session.
+
+Le dossier **MULTI-COMPAGNIES (étape A)** vient en dernier. Il peut aussi être exécuté seul (`--folder "MULTI-COMPAGNIES (étape A)"`). Il vérifie :
+
+- MC.01 à MC.06 : le Super Administrateur de la plateforme (sans compagnie) liste et crée une compagnie, ne peut ni réutiliser un code ni le modifier, et crée l'administrateur de la compagnie ;
+- MC.07 et MC.08 : le Super Administrateur ne voit aucun client et ne peut pas en créer ;
+- MC.09 : la désactivation d'une compagnie ;
+- MC.11 à MC.15 : l'administrateur de la compagnie de test crée un département `DEP-TEST` (même code que dans DC-KNOWING), ne voit que les départements et les comptes de sa compagnie, et n'accède pas à la gestion des compagnies ;
+- MC.17 à MC.19 : l'administrateur de DC-KNOWING ne voit pas le département de l'autre compagnie (404).
+
+Le dossier **COMPTE PRINCIPAL (étape B)** vérifie, avec un Super Administrateur non principal, que le compte principal ne peut être ni désactivé, ni modifié, ni réinitialisé, et que son statut ne peut pas être transmis par un autre compte. Il ne modifie rien ; sans compte principal sur la base, ses requêtes sont ignorées.
+
+Le dossier **LOGO DE LA COMPAGNIE (étape C)** importe un logo pour DC-KNOWING, vérifie son affichage par un collaborateur et le refus de modification, puis retire le logo. Il envoie le fichier `fixtures/logo-test.png` : **lancez la collection depuis le dossier `docs/postman`** (Newman ou CLI), sinon le fichier n'est pas trouvé.
+
+Le dossier **RÔLES ET HABILITATIONS (étape D)** vérifie le catalogue des groupes, crée (ou réutilise) le groupe `postman_groupe` avec le compte de la plateforme, modifie ses droits, contrôle les refus (permission de plateforme, droits verrouillés, code figé, création par un administrateur de compagnie), accorde puis retire une habilitation supplémentaire au collaborateur, et lit les règles de connexion.
+
+Le dossier **TABLEAU DE BORD (étape E)** lit le tableau de bord avec un collaborateur (indicateurs sans journal), l'Administrateur de compagnie (journal récent et alertes) et le compte de la plateforme (compagnies et comptes, sans contenu). Il ne modifie rien.
+
+Le dossier **EXPLORATEUR DOCUMENTAIRE** lit l'arborescence de l'Espace Cabinet et les types du dépôt guidé avec le Responsable GED, dépose un modèle de document dans « Modèles » (fichier `fixtures/document-test.pdf`, nom calculé vérifié), l'affiche dans la visionneuse, le télécharge, le place dans la corbeille puis le restaure, lui ajoute une nouvelle version (fichier `fixtures/document-version-test.pdf`, note obligatoire vérifiée), lit l'historique et télécharge la version 1, vérifie le refus d'une page HTML et le refus de suppression pour le collaborateur, puis contrôle que le collaborateur ne voit pas les rubriques restreintes et que le compte de la plateforme n'a aucun accès. À partir de la deuxième exécution, le dépôt et la nouvelle version sont refusés comme doublons (réponse attendue). **Lancez la collection depuis le dossier `docs/postman`.**
+
 ## 8. Importer l'environnement
 
 **Import** du fichier `docs/postman/GED-DC-KNOWING-LOCAL.postman_environment.json`, puis sélectionnez l'environnement **GED-DC-KNOWING-LOCAL** en haut à droite de Postman.
@@ -189,7 +231,10 @@ Ne renseignez jamais de vrai mot de passe ni de jeton dans le fichier d'environn
 - 05.4 attend le verrouillage provoqué en 04 ;
 - 06 attend le déverrouillage fait en 05.5 ;
 - le dossier 10 vérifie des événements produits par les dossiers précédents ;
-- le dossier CLIENTS s'appuie sur le département `DEP-TEST` et les comptes créés par le seeder ; il crée ses propres clients et un département `PM-CLI-…`, effacés à la remise à zéro suivante.
+- le dossier CLIENTS s'appuie sur le département `DEP-TEST` et les comptes créés par le seeder ; il crée ses propres clients et un département `PM-CLI-…`, effacés à la remise à zéro suivante ;
+- le dossier ARBORESCENCE crée son propre client `POSTMAN ARBORESCENCE …` et des dossiers libres, supprimés avec le client à la remise à zéro suivante ;
+- le dossier EXERCICES crée son propre client `POSTMAN EXERCICES …` et ses exercices, supprimés avec le client à la remise à zéro suivante ;
+- le dossier MULTI-COMPAGNIES crée une compagnie `PM…` laissée désactivée (une compagnie n'est jamais supprimée) et un département dans la compagnie de test PMTEST, effacé à la remise à zéro suivante.
 
 Seul le dossier 11 se lance à part (section 10.3).
 
@@ -205,6 +250,16 @@ postman collection run docs/postman/GED-DC-KNOWING-API.postman_collection.json \
 ```
 
 Le message « No authorization data found. Please use the `postman login` command » concerne uniquement la publication des résultats sur le cloud de Postman. Il n'empêche pas l'exécution locale.
+
+Si la CLI Postman refuse de démarrer (par exemple « A Postman Private Cloud manifest is deployed (registry policy) but could not be read »), la même collection s'exécute avec Newman, sans rien installer dans le projet :
+
+```bash
+npx -y newman@6.2.1 run docs/postman/GED-DC-KNOWING-API.postman_collection.json \
+  -e docs/postman/GED-DC-KNOWING-LOCAL.postman_environment.json \
+  --delay-request 3500
+```
+
+Avec Newman, un dossier seul se lance avec `--folder "NOM DU DOSSIER"` (au lieu de `-i`).
 
 ### 10.3 Étape manuelle : réinitialisation par le lien reçu (dossier 11)
 

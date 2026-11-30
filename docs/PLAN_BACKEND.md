@@ -4,7 +4,7 @@ Ce document liste tout ce qui reste à construire côté Laravel, lot par lot, d
 
 Sources : cahier des charges v1.1 (CDC), maquette HTML, rapport d'audit `docs/audit/RAPPORT_AUDIT_PHASE_1.md`, journal `docs/DECISIONS.md`.
 
-Dernière mise à jour : 25/11/2026.
+Dernière mise à jour : 27/11/2026.
 
 ## Comment lire ce plan
 
@@ -17,6 +17,7 @@ Dernière mise à jour : 25/11/2026.
 | En cours | Développement commencé |
 | Prêt | Les décisions nécessaires sont prises, le lot peut démarrer |
 | Bloqué | Une ou plusieurs questions doivent d'abord être tranchées (voir « Prérequis ») |
+| En attente | Reporté par décision ; le code éventuel est conservé mais non activé |
 
 **Déroulement de chaque lot :**
 
@@ -55,15 +56,17 @@ Un lot n'est terminé que si tous ces points sont respectés.
 | 1.2 | Utilisateurs et rôles | 1. Socle | Terminé | - |
 | 1.3 | Départements | 1. Socle | Terminé | D1 à D9 validées le 25/11/2026 |
 | 2.1 | Clients | 2. Référentiels | Terminé | C1 à C4 validées le 25/11/2026 |
-| 2.2 | Arborescence et modèle de dossier client | 2. Référentiels | Bloqué | Q-05, Q-06 |
-| 2.3 | Exercices annuels | 2. Référentiels | Bloqué | Q-10, MAN-05 |
-| 2.4 | Droits par périmètre | 2. Référentiels | Bloqué | Lots 2.1 à 2.3 ; Q-11 et Q-14 à confirmer |
-| 3.1 | Référentiels documentaires et nommage | 3. Documents | Bloqué | Q-07, INC-01, INC-02 |
-| 3.2 | Dépôt et stockage sécurisés | 3. Documents | Bloqué | Q-03, Q-04, CDC-02 |
-| 3.3 | Versions et métadonnées | 3. Documents | Bloqué | INC-07 |
-| 3.4 | Consultation, aperçu, téléchargement | 3. Documents | Bloqué | Lot 3.2 |
-| 3.5 | Explorateur, recherche, filtres | 3. Documents | Bloqué | Lots 3.2 à 3.4 |
-| 3.6 | Déplacement, suppression logique, corbeille | 3. Documents | Bloqué | Lot 3.5 |
+| 2.2 | Arborescence et modèle de dossier client | 2. Référentiels | À valider | Révisé le 29/11/2026 par la maquette du module documents (X1, X2) ; non commité |
+| 2.0 | Évolutions A à E : multi-compagnies, Super Administrateur principal, logo, rôles et habilitations, tableau de bord | 2. Référentiels | En cours | Étapes A à E développées du 27 au 29/11/2026 (à valider) |
+| 4.3 | Évolution F : délégations | 4. Validation | Bloqué | Lots 3.2 et 3.6 (classement, déplacement) |
+| 2.3 | Exercices annuels | 2. Référentiels | À valider | Q-10 et MAN-05 tranchées le 27/11/2026 ; exécution Postman réelle à faire |
+| 2.4 | Droits par périmètre | 2. Référentiels | En cours | Code écrit, à terminer après le lot 2.0 ; Q-11 à confirmer |
+| 3.1 | Référentiels documentaires et nommage | 3. Documents | À valider | Types du dépôt guidé (X3) et nommage (X4) du 29/11/2026 |
+| 3.2 | Dépôt et stockage sécurisés | 3. Documents | À valider | Développé le 29/11/2026 ; antivirus et hébergement (Q-03) avant la production |
+| 3.3 | Versions et métadonnées | 3. Documents | À valider | Nouvelle version et historique développés le 30/11/2026 (V1 à V4) ; modification des métadonnées à faire (INC-07) |
+| 3.4 | Consultation, aperçu, téléchargement | 3. Documents | À valider | Visionneuse et téléchargement journalisés, 29/11/2026 |
+| 3.5 | Explorateur, recherche, filtres | 3. Documents | À valider | Espace Clients et Espace Cabinet, 29/11/2026 ; filtres avancés à compléter |
+| 3.6 | Déplacement, suppression logique, corbeille | 3. Documents | À valider | Développé les 29 et 30/11/2026 ; aucune suppression définitive (X6) |
 | 4.1 | Circuit de validation | 4. Validation | Bloqué | Q-12, MAN-06 |
 | 4.2 | Notifications internes | 4. Validation | Bloqué | Canal de notification (CDC section 15) |
 | 5.1 | Archivage et réouverture des exercices | 5. Archivage | Bloqué | Q-16, CDC-05, CDC-06 |
@@ -189,36 +192,143 @@ Livré et publié le 25/11/2026. Décisions C1 à C4 : voir `docs/DECISIONS.md`.
 - **Tests :** 13 tests backend (126 assertions) et 6 tests frontend.
 - **Postman :** dossier « CLIENTS (lot 2.1) ».
 
-### Lot 2.2 : Arborescence et modèle de dossier client (Bloqué)
+### Lot 2.2 : Arborescence et modèle de dossier client (Terminé)
+
+Livré le 25/11/2026. Décisions Q-05 et Q-06 : voir `docs/DECISIONS.md`.
 
 **Objectif.** Représenter en base l'arborescence de référence (CDC section 4) et générer le dossier de chaque client (RG-03 à RG-05).
 
-**Contenu prévu.**
-- **Table `folders` :** parent, chemin, profondeur, nature (espace, client, modèle, permanent, exercice, rubrique, libre), marqueurs « restreint » et « lecture seule ».
-- **Espaces internes :** 00_DIRECTION, 02 à 06, 99_ARCHIVES, et la racine 01_CLIENTS.
-- **Modèle `_MODELE_DOSSIER_CLIENT` :** A_PERMANENT (A1 à A4) et B_EXERCICES, appliqué automatiquement à la création d'un client.
-- **Dossiers structurels verrouillés :** ni renommage ni suppression.
-- **Création de dossiers libres** (`folders.create`) :
-  - contrôle de la profondeur maximale (MAN-12) ;
-  - aucun dossier de niveau 1 ou 2 sans validation (CDC 4.3).
+**Contenu livré.**
+- **Table `folders` :** parent, client, nom, chemin unique, profondeur absolue (`depth`), niveau relatif (`level`), nature (`FolderKind`), marqueurs « restreint », « lecture seule » et « système », auteur.
+- **Huit espaces :** 00_DIRECTION, 01_CLIENTS, 02 à 06, 99_ARCHIVES.
+- **Q-06 :** `00_DIRECTION` reçoit ses 4 sous-dossiers nommés dans le CDC. Aucun sous-dossier inventé dans les espaces 02 à 06 ni dans 99_ARCHIVES.
+- **Modèle `_MODELE_DOSSIER_CLIENT` :** A_PERMANENT (A1 à A4) et B_EXERCICES, verrouillé en lecture seule.
+- **Dossier client :** généré automatiquement à la création, au format `CLI-0001_NOM-DU-CLIENT`, avec copie du modèle. Le nom est figé à la création ; le code client reste la référence définitive (C4).
+- **Clients existants :** `php artisan ged:folders-sync` et `FolderTreeSeeder`, tous deux idempotents.
+- **API :**
 
-**Prérequis :**
-- **Q-05 :** point de départ du comptage des 4 niveaux ;
-- **Q-06 :** noms des sous-dossiers des espaces 02 à 06 et 99.
+| Méthode et route | Droit | Rôle |
+|------------------|-------|------|
+| `GET /api/v1/folders` | Policy `viewAny` | Racines, ou enfants d'un dossier avec `?parent_id=`. Filtrage selon le rôle et le périmètre client. |
+| `GET /api/v1/folders/{id}` | Policy `view` | Détail, enfants visibles et fil d'Ariane. |
+| `POST /api/v1/folders` | `folders.create` + Policy `create` | Création d'un dossier libre. |
 
-### Lot 2.3 : Exercices annuels (Bloqué)
+- **Q-05 :** les 4 niveaux se comptent depuis le dossier client (niveau 1), `01_CLIENTS` ne compte pas. Aucun dossier de niveau 1 ou 2 n'est créé par un utilisateur ; le niveau 4 est la limite absolue.
+- **Espaces restreints :** `00_DIRECTION` pour le Directeur et le Responsable GED, `03_RH_CABINET` pour le Directeur seul, `99_ARCHIVES` fermé par défaut en attendant Q-11.
+- **Journal :** `admin.folder.created` pour les dossiers libres. Le chemin du dossier est ajouté à l'entrée de création du client.
+- **Tests :** 16 tests backend (110 assertions) et un dossier Postman « ARBORESCENCE (lot 2.2) » de 28 requêtes (84 assertions).
+
+### Lot 2.0, étape A : socle multi-compagnies (À valider)
+
+Développé le 27/11/2026. Décisions M1 à M3 : voir `docs/DECISIONS.md`.
+
+**Contenu livré.**
+- **Table `compagnies`** (conservée) complétée : code court définitif (2 à 10 majuscules ou chiffres), RCCM, DFÉ, adresse, téléphone, e-mail, actif, auteur. Compagnie « DC-KNOWING » (code `DCK`) créée par la migration ; toutes les données existantes y sont rattachées.
+- **`company_id`** sur les comptes, départements, clients, dossiers, exercices, accès exceptionnels, catégories et types documentaires, délégations et journal ; clé étrangère vers `compagnies`. Codes de départements et de clients, chemins de dossiers et codes documentaires uniques **par compagnie** ; numérotation des clients propre à chaque compagnie (`CLI-0001`).
+- **Isolation :** filtre automatique (`BelongsToCompany`, `CompanyScope`) sur chaque donnée métier, contrôle de compagnie dans les Policies et les règles de validation ; une donnée d'une autre compagnie répond 404.
+- **Rôles :** le Super Administrateur devient un compte de la plateforme, sans compagnie et sans accès au contenu ; nouveau rôle système « Administrateur de compagnie » (`admin_compagnie`) avec les pouvoirs de l'ancien Super Administrateur, limités à sa compagnie ; permission `companies.manage`. Au moins un Administrateur de compagnie actif par compagnie (règle G2 étendue).
+- **Compagnies (API `/api/v1/companies`, Super Administrateur) :** liste, création (avec l'arborescence de référence et les 38 types documentaires de la liste type), modification, désactivation (sessions fermées, connexion refusée) et réactivation, création des administrateurs.
+- **Comptes :** l'Administrateur de compagnie ne voit et ne gère que les comptes de sa compagnie ; le Super Administrateur choisit la compagnie d'un nouveau compte. `/auth/me` renvoie la compagnie.
+- **Journal :** chaque entrée porte sa compagnie ; un compte de compagnie ne lit que le journal de sa compagnie.
+- **Écrans :** module « Compagnies » (menu Administration), nom de la compagnie dans la barre latérale, compagnie dans le formulaire et la liste des comptes pour le Super Administrateur.
+- **Tests :** 19 tests d'isolation et de gestion des compagnies ; suite complète 194 tests PHP ; 5 tests frontend du module (suite complète 56) ; dossier Postman « MULTI-COMPAGNIES (étape A) » de 22 requêtes.
+- **Base locale :** sauvegarde `storage/backups/ged-dc-knowing_avant_etape_A_2026-11-27.sql` (non versionnée). Des colonnes `company_id` avaient été ajoutées hors migration le 26 ou le 27/11 ; le correctif `2026_11_27_120100` les a rattachées et reliées. Une table `documents` existe aussi hors migration : à traiter au lot 3.2.
+
+### Lot 2.0, étape B : Super Administrateur principal (À valider)
+
+Développé le 27/11/2026. Décision M4 : voir `docs/DECISIONS.md`.
+
+- **`users.is_primary` :** un seul compte principal ; la migration désigne le plus ancien Super Administrateur actif ; `ged:create-admin` désigne le premier Super Administrateur créé.
+- **Protections serveur :** le compte principal n'est jamais désactivé ; il garde toujours son rôle ; aucun autre compte, même Super Administrateur, ne peut le modifier ni réinitialiser son mot de passe. Aucune route de suppression de compte n'existe.
+- **Transmission :** `POST /api/v1/admin/users/{id}/transfer-primary`, par le compte principal lui-même, avec son mot de passe, vers un autre Super Administrateur actif de la plateforme ; journalisée (`admin.user.primary_transferred`). Il existe donc toujours un compte principal actif.
+- **Écrans :** badge « Compte principal protégé » ; interrupteur d'activation désactivé et bouton « Modifier » masqué pour les autres comptes ; bouton « Transmettre le compte principal » dans la fiche, visible du seul compte principal.
+- **Tests :** 6 tests backend (suite 201), 1 test frontend (suite 57), dossier Postman « COMPTE PRINCIPAL (étape B) » de 9 requêtes.
+
+### Lot 2.0, étape C : logo par compagnie (À valider)
+
+Développé les 27 et 29/11/2026. Décision M9 : voir `docs/DECISIONS.md`.
+
+- **Stockage :** disque privé `storage/app/private/logos/{compagnie}`, nom technique ; l'ancien fichier est supprimé au remplacement. Le logo est servi par l'API (aucun dossier public, en-tête `nosniff`).
+- **Contrôles :** PNG, JPG ou WebP, 2 Mo au plus, 64 à 4 000 pixels de côté ; SVG refusé.
+- **API :** `GET /api/v1/company/logo` (tout compte de la compagnie) ; `POST` et `DELETE /api/v1/company/logo` (Administrateur de compagnie, `settings.manage`) ; `GET`, `POST`, `DELETE /api/v1/companies/{id}/logo` (Super Administrateur). `/auth/me` et la liste des compagnies renvoient l'adresse du logo, avec un paramètre de version.
+- **Journal :** `admin.company.logo_updated` (import ou remplacement), `admin.company.logo_removed`.
+- **Écrans :** logo dans la barre latérale (à défaut, monogramme aux initiales de la compagnie) ; page « Paramètres » de l'Administrateur de compagnie (informations, logo) ; logo dans la fiche d'une compagnie pour le Super Administrateur ; aperçu avant validation, remplacement, retrait confirmé.
+- **Tests :** 6 tests backend, 3 tests frontend (suite 60), dossier Postman « LOGO DE LA COMPAGNIE (étape C) » de 15 requêtes (image `docs/postman/fixtures/logo-test.png`).
+
+### Lot 2.0, étape D : rôles et habilitations (À valider)
+
+Développé le 29/11/2026. Décision M3 et capture de référence : voir `docs/DECISIONS.md`.
+
+- **Groupes (rôles) :** catalogue commun géré par le Super Administrateur de la plateforme (`roles.manage`) ; chaque groupe a un code figé, une description, des responsabilités, une portée (« Toute la compagnie », « Son département », « Accès nominatifs uniquement ») et ses droits classés par module. Les rôles système gardent leur code et leur portée ; le Super Administrateur et l'Administrateur de compagnie ont des droits verrouillés. Une permission de plateforme n'est jamais donnée à un groupe de compagnie.
+- **Portée :** les contrôles d'accès lisent la portée du groupe et non plus son nom (clients, départements, exercices, périmètre) ; les espaces restreints s'ouvrent par `espaces.direction`, `espaces.rh`, `espaces.archives`.
+- **Habilitations supplémentaires :** droits ajoutés à un compte en plus de son groupe (`habilitations.manage`, Administrateur de compagnie) ; seuls les droits non donnés par le groupe sont enregistrés.
+- **Seeder :** ne réécrit plus un groupe modifié depuis l'interface ; seuls les groupes verrouillés sont resynchronisés.
+- **API :** `GET/POST /api/v1/admin/roles`, `PATCH /api/v1/admin/roles/{id}`, `GET /api/v1/admin/roles/{id}/members`, `PUT /api/v1/admin/users/{id}/permissions`, `GET /api/v1/admin/login-rules`.
+- **Journal :** `admin.role.created`, `admin.role.updated` (droits ajoutés et retirés), `admin.user.permissions_updated`.
+- **Écrans :** page « Utilisateurs et rôles » à trois onglets : Groupes d'utilisateurs (liste Code, Description, Membres ; fiche du groupe avec portée, droits par module et membres ; consultation seule pour l'Administrateur de compagnie), Utilisateurs (avec les habilitations supplémentaires dans la fiche d'un compte), Règles de connexion (consultation).
+- **Tests :** 9 tests backend, 3 tests frontend (suite 62), dossier Postman « RÔLES ET HABILITATIONS (étape D) » de 19 requêtes.
+- **Suite possible :** découpage plus fin des permissions (consultation, création, modification séparées pour les comptes et les clients), à décider.
+
+### Lot 2.0, étape E : tableau de bord et corrections d'affichage (À valider)
+
+Développé le 29/11/2026, sur le modèle de la maquette (« vDashboard ») et des corrections de conformité approuvées.
+
+- **Tableau de bord :** « Accueil » devient « Tableau de bord » (groupe « Pilotage »). Carte d'accueil, six indicateurs, activité récente, derniers documents, répartition, alertes. Tous les chiffres viennent du serveur, dans le périmètre du compte (portée du groupe) : clients suivis, exercices actifs, exercices à archiver, clients par département. Les indicateurs documentaires (documents visibles, en attente de validation, rejetés) affichent « — » avec la mention du module à venir : aucune valeur inventée. L'ancien contrôleur (valeur 24 codée en dur, inutilisable) est remplacé.
+- **Alertes :** clients actifs sans exercice de l'année (exercises.create), exercices clôturés à archiver (archives.propose), comptes verrouillés ou désactivés (users.manage), profil à accès nominatifs. Plateforme : compagnie active sans administrateur actif, compagnies désactivées, comptes verrouillés ou désactivés.
+- **Activité récente :** sept dernières entrées du journal de la compagnie, réservées à journal.view.
+- **Compte de la plateforme :** compagnies actives et désactivées, comptes actifs et verrouillés, groupes d'accès, administrateurs de compagnie, comptes actifs par compagnie ; aucun contenu documentaire.
+- **API :** `GET /api/v1/dashboard` (remplace `/dashboard/stats`).
+- **Affichage :** pastille de code ébène et or clair (clients, exercices) ; fiche client en panneau latéral droit ; fil d'Ariane dans la barre du haut ; pied de la barre latérale (profil, déconnexion, réduction du menu mémorisée) ; groupes de menu Pilotage, Documents, Administration (Traitement apparaîtra avec les validations et les archives).
+- **Tests :** 6 tests backend, 3 tests frontend (suite 65), dossier Postman « TABLEAU DE BORD (étape E) » de 12 requêtes.
+- **Point relevé :** SQLite accepte une colonne inconnue écrite entre guillemets (il la lit comme une chaîne) ; une erreur sur `locked_until` n'est apparue qu'à l'exécution Postman sur MySQL. Le dossier Postman de chaque lot reste donc nécessaire.
+
+### Explorateur documentaire : lots 2.2 (révisé), 3.1, 3.2, 3.4, 3.5 et une partie du 3.6 (À valider)
+
+Développé le 29/11/2026 d'après `docs/maquettes/maquette-module-documents.html`, aux couleurs de l'application. Décisions X1 à X7 : voir `docs/DECISIONS.md`.
+
+- **Arborescence (X1, X2) :** Espace Clients (par client : « À classer », `00_PERMANENT` et ses 6 rubriques, un `EX_AAAA` par exercice avec 6 rubriques et 19 sous-rubriques) et Espace Cabinet (8 rubriques). Modèle défini dans `app/Support/DocumentTree.php` ; dossiers retrouvés par leur clé de modèle. Dossiers ajoutés : 4 niveaux sous le dossier client, 3 dans le cabinet ; renommage (dossiers du modèle pour un seul client), déplacement avec contenu et suppression si vide pour les dossiers ajoutés. Migration `2026_11_29_120000_adopt_explorer_tree` (refusée si un document existe) ; sauvegarde MySQL `storage/backups/ged-dc-knowing_avant_explorateur_2026-11-29.sql`.
+- **Accès restreints (X7) :** Direction (espaces.direction), Ressources humaines (espaces.rh), Archives clients (espaces.archives), KYC / LBC-FT de chaque client (nouvelle permission espaces.kyc, Directeur et Responsable GED par défaut, à confirmer). La restriction s'étend au contenu du dossier.
+- **Types et dépôt guidé (X3) :** 31 types client et 8 types cabinet, chacun relié à son dossier de rangement ; le dépôt choisit le client, le type, l'exercice et éventuellement un sous-dossier de la rubrique. Jusqu'à 20 fichiers par dépôt, tous contrôlés avant tout enregistrement.
+- **Nommage (X4) :** `AAAA-MM-JJ_CLIENT_TYPE_TIERS_LIBELLE.ext` (CAB pour le cabinet, Divers sans tiers), suffixe « -2 » si le nom existe déjà dans le dossier.
+- **Stockage (lot 3.2, Q-04, D1, D3) :** disque privé, nom technique aléatoire par compagnie, liste blanche et 500 Mo, type réel lu dans le contenu du fichier (un faux PDF est refusé), doublon refusé dans un même dossier, statut antivirus « non analysé » en local. Migration des documents corrigée ; les deux migrations retirées par D1 sont laissées sans effet (aucun fichier supprimé).
+- **Consultation (lot 3.4) :** fiche du document, visionneuse plein écran (PDF, images, texte affichés par le navigateur ; autres formats à télécharger), téléchargement sous le nom calculé (documents.download). Consultations et téléchargements journalisés.
+- **Explorateur (lot 3.5) :** onglets Espace Clients et Espace Cabinet, liste des clients avec compteur « À classer », arborescence, contenu du dossier (fil, actions, cartes des sous-dossiers, zone de dépôt, tableau), fiche à droite, recherche par nom, libellé ou tiers.
+- **Déplacement et corbeille (lot 3.6) :** déplacement d'un document dans le même client ou dans le cabinet (documents.edit). Suppression logique depuis la fiche (documents.delete, motif facultatif journalisé), refusée dans un exercice clôturé ; le fichier est conservé. Corbeille par client ou pour l'Espace Cabinet, restauration dans le dossier d'origine (suffixe « -2 » si le nom a été repris). Aucune suppression définitive tant que les durées de conservation ne sont pas fixées (X6). Un dossier ajouté qui contient des documents à la corbeille ne se supprime pas.
+- **Non repris de la maquette :** portail client (X5), durées de conservation (X6), nouveau client et nouvel exercice depuis l'explorateur (restent dans les modules Clients et Exercices).
+- **API :** `GET /api/v1/explorer/clients|tree|types|documents|trash`, `DELETE /api/v1/documents/{id}`, `POST /api/v1/documents/{id}/restore`,, `POST /api/v1/documents` (multipart), `GET /api/v1/documents/{id}`, `/preview`, `/download`, `POST /api/v1/documents/{id}/move`, `POST|PATCH|DELETE /api/v1/folders`, `POST /api/v1/folders/{id}/move`.
+- **Journal :** dossiers créés, renommés, déplacés, supprimés ; documents déposés, consultés, téléchargés, déplacés, supprimés et restaurés.
+- **Contrôle visuel (30/11/2026) :** version de production, Edge sans interface, ordinateur, tablette et téléphone (aucun débordement horizontal, aucune erreur console hors favicon absent). Corrigé à cette occasion : code en double sur « 00_PERMANENT », barre de défilement sous les onglets, tableau compact quand la fiche est ouverte, messages de chargement.
+- **Nouvelle version (lot 3.3, décisions V1 à V4) :** bouton « Nouvelle version » dans la fiche (documents.edit), fichier et note de version obligatoire (5 caractères au moins). La version précédente est conservée ; la fiche (type, date, tiers, libellé, statut) ne change pas (INC-07). Autre format accepté : le nom garde sa base et prend la nouvelle extension. Refus d'un fichier identique à la version courante ou déjà déposé dans le dossier, d'un exercice clôturé et d'un document à la corbeille. Historique des versions dans la fiche (numéro, auteur, date, note, format, taille), téléchargement de chaque version (documents.download, journalisé avec le numéro ; nom suffixé « _v1 » pour une ancienne version). API : `GET|POST /api/v1/documents/{id}/versions`, `GET /api/v1/documents/{id}/versions/{version}/download`. Colonne `document_versions.note` ajoutée (migration du 30/11/2026, base locale sauvegardée dans `storage/backups/ged-dc-knowing_avant_lot_3.3_2026-11-30.sql`).
+- **Tests :** 13 tests d'arborescence, 19 tests de documents (dont 5 pour la corbeille et 5 pour les versions) ; 5 tests frontend ; dossier Postman « EXPLORATEUR DOCUMENTAIRE » de 27 requêtes (fichiers `fixtures/document-test.pdf`, `fixtures/document-version-test.pdf` et `fixtures/page-test.html`).
+- **Point relevé, hors lot :** `DelegationController` (lot 4.3 bloqué) hérite d'une classe inexistante, ce qui fait échouer `php artisan route:list` ; il n'est pas utilisé et n'a pas été modifié.
+
+### Lot 2.3 : Exercices annuels (À valider)
+
+Développé le 27/11/2026. Décisions Q-10, MAN-05 et E1 à E4 : voir `docs/DECISIONS.md`.
 
 **Objectif.** Gérer les exercices de chaque client et leurs 7 rubriques (RG-06).
 
-**Contenu prévu.**
-- **Table `exercises` :** client, année, statut (actif, clôturé, archivé), dates.
-- **Création d'un exercice :** elle crée son dossier sous B_EXERCICES, avec les rubriques 1_Pieces à 7_Courriers_Honoraires.
-- **Unicité :** un exercice par client et par année.
-- **Clôture d'un exercice** (MAN-05, CDC-06).
+**Contenu livré.**
+- **Table `exercises` :** client, année civile, statut (actif, clôturé, archivé), dossier de l'année (`folder_id`), clôture (date, auteur), dernière réouverture (date, auteur, motif). Un exercice par client et par année.
+- **Ouverture automatique (Q-10) :** à la création d'un client (année en cours) et chaque 1er janvier pour les clients actifs (`php artisan ged:exercises-open`, planifiée ; rejouable sans doublon).
+- **Création manuelle :** années en cours ou passées, jamais future ; permission `exercises.create` (Responsable GED ; Responsable de Département pour les clients de son département). Refusée pour un client radié.
+- **Clôture (MAN-05) :** permission `exercises.close` (Responsable GED, Directeur), à partir du 1er janvier N+1 ; le dossier de l'année et ses 7 rubriques passent en lecture seule.
+- **Réouverture :** motif obligatoire (10 à 500 caractères), dossier de nouveau modifiable.
+- **API :**
 
-**Prérequis :**
-- **Q-10 :** exercice toujours sur l'année civile ? Qui crée N+1, et quand ?
-- **Règle de clôture :** qui clôture, et quand.
+| Méthode et route | Droit | Rôle |
+|------------------|-------|------|
+| `GET /api/v1/exercises` | Clients visibles | Liste triée par code client puis année, recherche, filtres statut et année ; années disponibles ; clients pour lesquels le compte peut créer. |
+| `GET /api/v1/clients/{id}/exercises` | Policy du client | Exercices d'un client (fiche client). |
+| `GET /api/v1/exercises/{id}` | Policy `view` | Détail. |
+| `POST /api/v1/clients/{id}/exercises` | `exercises.create` + Policy `create` | Création manuelle. |
+| `POST /api/v1/exercises/{id}/cloture` | `exercises.close` + Policy | Clôture. |
+| `POST /api/v1/exercises/{id}/reouverture` | `exercises.close` + Policy | Réouverture motivée. |
+
+- **Journal :** `admin.exercise.created` (mode automatique ou manuel), `admin.exercise.closed`, `admin.exercise.reopened` (avec le motif).
+- **Écran associé :** `/exercices`, groupe « Documents », fidèle à la maquette (Code, Client, Exercice, Statut, Documents, Clôture, Archivage, Actions), avec les actions « Clôturer » et « Rouvrir » ajoutées ; fiche client : exercices en pastilles.
+- **Tests :** 22 tests backend, 7 tests frontend ; dossier Postman « EXERCICES (lot 2.3) » de 32 requêtes.
+- **Exécution réelle (Newman, 27/11/2026) :** dossier EXERCICES, 32 requêtes, 92 vérifications, 0 échec. Le CLI Postman du poste est bloqué par une règle du registre Windows.
 
 ### Lot 2.4 : Droits par périmètre (Bloqué)
 
@@ -258,7 +368,7 @@ Livré et publié le 25/11/2026. Décisions C1 à C4 : voir `docs/DECISIONS.md`.
 - **Dépôt multiple** (MAN-10).
 - **Prérequis :** Q-03 (hébergement, antivirus), Q-04 (taille maximale, formats interdits), CDC-02.
 
-### Lot 3.3 : Versions et métadonnées (Bloqué)
+### Lot 3.3 : Versions et métadonnées (À valider pour les versions ; métadonnées à faire)
 
 - Tables `documents` et `document_versions` (fichier, empreinte, type MIME, taille, auteur, note).
 - **RG-09 :** un document validé n'est jamais écrasé ; un nouveau fichier crée une nouvelle version.
@@ -381,5 +491,4 @@ Livré et publié le 25/11/2026. Décisions C1 à C4 : voir `docs/DECISIONS.md`.
 ## Hors de la version 1, sauf décision contraire
 
 - Intégrations Google Drive, CRM, Task Flow, Compta Flow (Q-02).
-- Plusieurs cabinets dans l'application : un seul pour l'instant (Q-09).
 - Double authentification.
