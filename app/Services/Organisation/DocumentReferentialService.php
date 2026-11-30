@@ -1,0 +1,112 @@
+<?php
+
+namespace App\Services\Organisation;
+
+use App\Models\DocumentCategory;
+use App\Models\DocumentType;
+use App\Models\Scopes\CompanyScope;
+
+/**
+ * Types du dépôt guidé (décision X3 du 29/11/2026, maquette du module documents).
+ *
+ * Chaque type indique son dossier de rangement par la clé du modèle d'arborescence
+ * (App\Support\DocumentTree) : « ex/pc/ach » se range dans l'exercice choisi, « perm/jur » dans le
+ * dossier permanent, « inbox » dans « À classer », « cab/fin » dans l'Espace Cabinet.
+ * Chaque compagnie reçoit cette liste à sa création. Opération rejouable : un type existant
+ * n'est jamais modifié.
+ */
+class DocumentReferentialService
+{
+    /**
+     * Catégorie (code, 20 caractères au plus) => [libellé, espace, [[code, libellé, dossier, validation, réservé au cabinet], ...]].
+     *
+     * @var array<string, array{0: string, 1: string, 2: list<array{0: string, 1: string, 2: string, 3: bool, 4: bool}>}>
+     */
+    public const REFERENTIAL = [
+        'PIECES' => ['Pièces comptables', 'client', [
+            ['FACT-ACH', 'Facture fournisseur (achat)', 'ex/pc/ach', false, false],
+            ['FACT-VTE', 'Facture client (vente)', 'ex/pc/vte', false, false],
+            ['REL-BQ', 'Relevé bancaire', 'ex/pc/bq', false, false],
+            ['CAISSE', 'Pièce de caisse', 'ex/pc/cai', false, false],
+            ['NDF', 'Note de frais', 'ex/pc/ndf', false, false],
+            ['PIECE', 'Autre pièce comptable', 'ex/pc/aut', false, false],
+        ]],
+        'FISCAL' => ['Fiscal', 'client', [
+            ['DECL-TVA', 'Déclaration de TVA', 'ex/fx/tva', true, false],
+            ['DECL-ITS', 'Retenues / impôts sur salaires', 'ex/fx/ret', true, false],
+            ['ACOMPTE', 'Acompte, patente, impôt foncier', 'ex/fx/aco', true, false],
+            ['DSF', 'DSF / liasse fiscale', 'ex/fx/dsf', true, false],
+            ['AVIS', 'Avis d\'imposition, contrôle fiscal', 'ex/fx/avi', false, false],
+        ]],
+        'SOCIAL' => ['Social', 'client', [
+            ['BULL', 'Bulletin de paie', 'ex/sx/bp', true, false],
+            ['DECL-CNPS', 'Déclaration CNPS', 'ex/sx/cn', true, false],
+            ['DISA', 'Déclaration annuelle des salaires', 'ex/sx/da', true, false],
+            ['RH', 'Contrat, entrée ou sortie de salarié', 'ex/sx/es', false, false],
+        ]],
+        'CLOTURE' => ['Clôture', 'client', [
+            ['EF', 'États financiers', 'ex/ef', true, false],
+            ['PV-APP', 'PV d\'approbation des comptes', 'ex/ef', false, false],
+            ['ECH', 'Courrier ou échange de l\'exercice', 'ex/ec', true, false],
+        ]],
+        'TRAVAUX' => ['Travaux cabinet', 'client', [
+            ['BAL', 'Balance, grand livre, journaux', 'ex/tc/bal', true, true],
+            ['RAPP', 'Rapprochement bancaire', 'ex/tc/rap', true, true],
+            ['REV', 'Feuille de révision', 'ex/tc/rev', true, true],
+            ['SYNTH', 'Note de synthèse', 'ex/tc/syn', true, true],
+        ]],
+        'PERMANENT' => ['Dossier permanent', 'client', [
+            ['STATUTS', 'Statuts, PV d\'AG, RCCM', 'perm/jur', false, false],
+            ['DFE', 'Document fiscal permanent (DFE, attestation)', 'perm/fis', false, false],
+            ['SOC-P', 'Document social permanent (CNPS, convention)', 'perm/soc', false, false],
+            ['CPT', 'Plan de comptes, procédure comptable', 'perm/cpt', false, true],
+            ['RIB', 'RIB, convention ou prêt bancaire', 'perm/bq', false, false],
+            ['LM', 'Lettre de mission', 'perm/rel/lm', true, false],
+            ['KYC', 'Pièce KYC (identité dirigeant, BE)', 'perm/rel/kyc', false, true],
+            ['HON', 'Facture d\'honoraires du cabinet', 'perm/rel/hon', true, false],
+        ]],
+        'AUTRE' => ['Autre', 'client', [
+            ['NC', 'Je ne sais pas (À classer)', 'inbox', false, false],
+        ]],
+        'CABINET' => ['Gestion interne', 'cabinet', [
+            ['DIR', 'Document de direction, PV interne', 'cab/dir', false, true],
+            ['RH-CAB', 'Document RH du personnel', 'cab/rh', false, true],
+            ['FIN', 'Facture ou pièce comptable du cabinet', 'cab/fin', false, true],
+            ['QUAL', 'Qualité, assurance, conformité', 'cab/qua', false, true],
+            ['MODELE', 'Modèle de document', 'cab/mod', false, true],
+            ['DOC', 'Documentation, veille', 'cab/doc', false, true],
+            ['COM', 'Proposition commerciale', 'cab/com', false, true],
+            ['ARCH', 'Archive d\'un client sorti', 'cab/arc', false, true],
+        ]],
+    ];
+
+    /**
+     * Crée la liste pour une compagnie (sans toucher aux catégories et types déjà présents).
+     */
+    public function seedForCompany(int $companyId): void
+    {
+        $position = 0;
+
+        foreach (self::REFERENTIAL as $code => [$name, $space, $types]) {
+            $category = DocumentCategory::withoutGlobalScope(CompanyScope::class)->firstOrCreate(
+                ['company_id' => $companyId, 'code' => $code],
+                ['name' => $name],
+            );
+
+            foreach ($types as [$typeCode, $typeName, $target, $requiresValidation, $cabinetOnly]) {
+                DocumentType::withoutGlobalScope(CompanyScope::class)->firstOrCreate(
+                    ['company_id' => $companyId, 'code' => $typeCode],
+                    [
+                        'document_category_id' => $category->id,
+                        'space' => $space,
+                        'name' => $typeName,
+                        'target' => $target,
+                        'cabinet_only' => $cabinetOnly,
+                        'position' => $position++,
+                        'requires_validation' => $requiresValidation,
+                    ],
+                );
+            }
+        }
+    }
+}

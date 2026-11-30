@@ -2,7 +2,14 @@
 
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+
+/*
+| Exercices annuels (lot 2.3, Q-10) : l'exercice de la nouvelle année est ouvert
+| pour chaque client actif le 1er janvier. Commande rejouable sans doublon.
+*/
+Schedule::command('ged:exercises-open')->yearlyOn(1, 1, '00:05')->withoutOverlapping();
