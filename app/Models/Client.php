@@ -2,12 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToCompany;
 use App\Enums\RoleName;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Client du cabinet (lot 2.1, RG-02 à RG-04).
@@ -18,9 +20,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 #[Fillable([
     'code', 'name', 'legal_form', 'sector', 'tax_regime', 'rccm', 'dfe',
     'address', 'phone', 'email', 'contact_name', 'started_on', 'is_active', 'radiated_at',
+    'company_id',
 ])]
 class Client extends Model
 {
+    use BelongsToCompany;
+
     protected function casts(): array
     {
         return [
@@ -49,20 +54,38 @@ class Client extends Model
     }
 
     /**
-     * Clients visibles par un compte : tout le cabinet pour les rôles transverses,
-     * sinon ceux de son département (réglage provisoire Q-14, avant le lot 2.4).
+     * Dossiers documentaires du client (lot 2.2). Le dossier racine porte le code client.
+     *
+     * @return HasMany<Folder, $this>
+     */
+    public function folders(): HasMany
+    {
+        return $this->hasMany(Folder::class);
+    }
+
+    /**
+     * Exercices annuels du client (lot 2.3).
+     *
+     * @return HasMany<Exercise, $this>
+     */
+    public function exercises(): HasMany
+    {
+        return $this->hasMany(Exercise::class);
+    }
+
+    /**
+     * Clients visibles par un compte, selon la portée de son rôle (étape D) : toute la compagnie,
+     * les clients de son département, ou aucun (accès explicites du lot 2.4).
      *
      * @param  Builder<Client>  $query
      */
     public function scopeVisibleTo(Builder $query, User $user): void
     {
-        $role = $user->roleName();
-
-        if ($role?->hasCabinetWideScope()) {
+        if ($user->hasCompanyWideScope()) {
             return;
         }
 
-        if ($user->department_id !== null && in_array($role, [RoleName::DepartmentManager, RoleName::Collaborator], true)) {
+        if ($user->department_id !== null && $user->hasDepartmentScope()) {
             $query->whereHas('departments', fn (Builder $q) => $q->whereKey($user->department_id));
 
             return;

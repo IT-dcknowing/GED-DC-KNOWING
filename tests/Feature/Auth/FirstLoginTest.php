@@ -27,7 +27,7 @@ class FirstLoginTest extends TestCase
 
     private function createAccountAsAdmin(string $email = 'nouveau@exemple.test'): string
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin, ['email' => 'admin@exemple.test']);
+        $admin = $this->makeUser(RoleName::CompanyAdmin, ['email' => 'admin@exemple.test']);
 
         $temporary = $this->actingAs($admin)
             ->postJson('/api/v1/admin/users', ['name' => 'Nouveau Compte', 'email' => $email, 'role' => 'collaborateur'])
@@ -48,7 +48,7 @@ class FirstLoginTest extends TestCase
             ->assertForbidden()
             ->assertJsonPath('code', 'FORBIDDEN');
 
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
 
         $this->actingAs($admin)
             ->postJson('/api/v1/admin/users', ['name' => 'Fatou Bamba', 'email' => 'F.Bamba@Exemple.test', 'role' => 'collaborateur'])
@@ -108,7 +108,7 @@ class FirstLoginTest extends TestCase
 
     public function test_b4_nothing_else_is_accessible_before_the_password_is_changed(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin, ['must_change_password' => true]);
+        $admin = $this->makeUser(RoleName::CompanyAdmin, ['must_change_password' => true]);
 
         $this->actingAs($admin)->getJson('/api/v1/admin/users')
             ->assertForbidden()

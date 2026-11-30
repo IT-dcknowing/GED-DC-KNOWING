@@ -14,6 +14,7 @@ use App\Enums\PermissionName as P;
 enum RoleName: string
 {
     case SuperAdmin = 'super_admin';
+    case CompanyAdmin = 'admin_compagnie';
     case Director = 'directeur';
     case GedManager = 'resp_ged';
     case DepartmentManager = 'resp_dept';
@@ -25,6 +26,7 @@ enum RoleName: string
     {
         return match ($this) {
             self::SuperAdmin => 'Super Administrateur',
+            self::CompanyAdmin => 'Administrateur de compagnie',
             self::Director => 'Directeur du Cabinet',
             self::GedManager => 'Responsable GED',
             self::DepartmentManager => 'Responsable de Département',
@@ -40,7 +42,8 @@ enum RoleName: string
     public function description(): string
     {
         return match ($this) {
-            self::SuperAdmin => 'Paramétrage global, comptes, rôles, référentiels et supervision technique.',
+            self::SuperAdmin => 'Administration de la plateforme : compagnies, administrateurs des compagnies et supervision technique, sans accès au contenu documentaire.',
+            self::CompanyAdmin => 'Paramétrage de sa compagnie : comptes, départements, clients, référentiels et droits, dans la limite de sa compagnie.',
             self::Director => 'Vision transversale, supervision des départements et clients, consultation des indicateurs et arbitrages.',
             self::GedManager => 'Organisation documentaire, contrôle du classement, suivi des anomalies et administration des archives.',
             self::DepartmentManager => 'Gestion des collaborateurs de son département, suivi des clients affectés et validation des documents de son périmètre.',
@@ -55,7 +58,45 @@ enum RoleName: string
      */
     public function hasCabinetWideScope(): bool
     {
-        return in_array($this, [self::SuperAdmin, self::Director, self::GedManager], true);
+        return in_array($this, [self::SuperAdmin, self::CompanyAdmin, self::Director, self::GedManager], true);
+    }
+
+    /**
+     * Rôle de niveau plateforme : le compte n'appartient à aucune compagnie (M1).
+     */
+    public function isPlatformRole(): bool
+    {
+        return $this === self::SuperAdmin;
+    }
+
+    /**
+     * Rôles qui administrent une compagnie (comptes, départements, clients) : l'Administrateur de compagnie.
+     */
+    public function administersCompany(): bool
+    {
+        return $this === self::CompanyAdmin;
+    }
+
+    /**
+     * Portée du rôle (étape D) : cabinet = toute sa compagnie, departement = son département,
+     * nominatif = uniquement les accès qui lui sont explicitement ouverts.
+     */
+    public function scope(): string
+    {
+        return match ($this) {
+            self::SuperAdmin, self::CompanyAdmin, self::Director, self::GedManager => 'cabinet',
+            self::DepartmentManager, self::Collaborator => 'departement',
+            self::Intern, self::Auditor => 'nominatif',
+        };
+    }
+
+    /**
+     * Droits verrouillés : le rôle reçoit toujours ses permissions du code et ne se modifie pas
+     * depuis l'interface (protection du Super Administrateur, M4).
+     */
+    public function hasLockedPermissions(): bool
+    {
+        return in_array($this, [self::SuperAdmin, self::CompanyAdmin], true);
     }
 
     /**
@@ -65,27 +106,41 @@ enum RoleName: string
     {
         return match ($this) {
             self::SuperAdmin => P::cases(),
+            // Toutes les permissions, sauf celles de la plateforme et l'accès au contenu des espaces
+            // restreints (le Super Administrateur n'y accédait pas par défaut, matrice du 25/11).
+            self::CompanyAdmin => array_values(array_filter(
+                P::cases(),
+                fn (P $p) => ! $p->isPlatformOnly() && ! in_array($p, [P::SpaceDirection, P::SpaceHr, P::SpaceArchives, P::SpaceKyc], true),
+            )),
             self::Director => [
                 P::DocumentsValidate, P::DocumentsDownload,
+                P::ExercisesClose,
                 P::ArchivesConfirm, P::ArchivesReopen,
                 P::JournalView,
+                P::SpaceDirection, P::SpaceHr, P::SpaceKyc,
             ],
             self::GedManager => [
                 P::DocumentsUpload, P::DocumentsEdit, P::DocumentsDelete, P::DocumentsSubmit, P::DocumentsDownload,
                 P::FoldersCreate, P::ClientsManage,
+                P::ExercisesCreate, P::ExercisesClose,
                 P::ArchivesPropose, P::ArchivesConfirm, P::ArchivesReopen,
                 P::JournalView, P::SettingsDocumentary,
+                P::SpaceDirection, P::SpaceKyc,
             ],
             self::DepartmentManager => [
                 P::DocumentsUpload, P::DocumentsEdit, P::DocumentsDelete, P::DocumentsSubmit,
                 P::DocumentsValidate, P::DocumentsDownload,
-                P::FoldersCreate,
+                P::FoldersCreate, P::ExercisesCreate,
             ],
             self::Collaborator => [
                 P::DocumentsUpload, P::DocumentsEdit, P::DocumentsSubmit, P::DocumentsDownload,
+                // Permissions délégation
+                P::DelegationCreate, P::DelegationAccept, P::DelegationExecute, P::DelegationCancel,
             ],
             self::Intern => [
                 P::DocumentsUpload, P::DocumentsSubmit, P::DocumentsDownload,
+                // Intern peut accepter et exécuter des délégations, mais pas en créer
+                P::DelegationAccept, P::DelegationExecute,
             ],
             self::Auditor => [
                 P::DocumentsDownload,

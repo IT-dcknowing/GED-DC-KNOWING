@@ -14,7 +14,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Spatie\Permission\Traits\HasRoles;
 
-#[Fillable(['name', 'email', 'password', 'department_id', 'is_active'])]
+#[Fillable(['name', 'email', 'password', 'department_id', 'company_id', 'is_active'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -35,6 +35,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'is_active' => 'boolean',
             'must_change_password' => 'boolean',
+            'is_primary' => 'boolean',
         ];
     }
 
@@ -51,7 +52,8 @@ class User extends Authenticatable
      */
     public function department(): BelongsTo
     {
-        return $this->belongsTo(Department::class);
+        // Le département d'un compte est toujours dans sa compagnie : il reste lisible par le Super Administrateur.
+        return $this->belongsTo(Department::class)->withoutGlobalScope(\App\Models\Scopes\CompanyScope::class);
     }
 
     /**
@@ -80,9 +82,103 @@ class User extends Authenticatable
         return $name ? RoleName::tryFrom($name) : null;
     }
 
+    /**
+     * Enregistrement du rôle du compte (rôle système ou créé depuis l'interface, étape D).
+     */
+    public function roleRecord(): ?\Spatie\Permission\Models\Role
+    {
+        return $this->roles->first();
+    }
+
+    /** Code du rôle (ex. « collaborateur »), y compris pour un rôle créé depuis l'interface. */
+    public function roleKey(): ?string
+    {
+        return $this->roleRecord()?->name;
+    }
+
+    /** Libellé affiché du rôle. */
+    public function roleLabel(): ?string
+    {
+        $role = $this->roleRecord();
+
+        return $role ? ($role->label ?? RoleName::tryFrom($role->name)?->label() ?? $role->name) : null;
+    }
+
+    /**
+     * Portée du rôle (étape D) : « cabinet » (toute la compagnie), « departement » ou « nominatif ».
+     */
+    public function roleScope(): string
+    {
+        $role = $this->roleRecord();
+
+        return $role?->scope ?? $this->roleName()?->scope() ?? 'nominatif';
+    }
+
+    /** Vrai si le compte voit toute sa compagnie (jamais pour un compte de la plateforme). */
+    public function hasCompanyWideScope(): bool
+    {
+        return ! $this->isPlatformAccount() && $this->roleScope() === 'cabinet';
+    }
+
+    /** Vrai si le compte est limité à son département. */
+    public function hasDepartmentScope(): bool
+    {
+        return ! $this->isPlatformAccount() && $this->roleScope() === 'departement';
+    }
+
     public function isSuperAdmin(): bool
     {
         return $this->roleName() === RoleName::SuperAdmin;
+    }
+
+    /**
+     * Compte global de la plateforme : il n'appartient à aucune compagnie (M1).
+     */
+    public function isPlatformAccount(): bool
+    {
+        return $this->company_id === null;
+    }
+
+    /**
+     * Vrai si le compte appartient à une compagnie désactivée (connexion refusée, étape A).
+     */
+    public function belongsToInactiveCompany(): bool
+    {
+        return $this->company_id !== null && ! ($this->company?->is_active ?? false);
+    }
+
+    /**
+     * @return BelongsTo<Company, $this>
+     */
+    public function company(): BelongsTo
+    {
+        return $this->belongsTo(Company::class);
+    }
+
+    /**
+     * Vérifie si cet utilisateur peut déléguer une opération à un autre utilisateur.
+     * Reprise complète prévue à l'étape F (délégations) ; seule la vérification de compagnie est fiabilisée ici.
+     */
+    public function canDelegateTo(User $delegateUser, string $operation): bool
+    {
+        // 1. Vérifier que l'utilisateur a la permission de créer des délégations
+        if (! $this->can(\App\Enums\PermissionName::DelegationCreate->value)) {
+            return false;
+        }
+
+        // 2. Délégant et délégataire de la même compagnie (aucun accès entre compagnies, M2).
+        if ($this->company_id === null || (int) $delegateUser->company_id !== (int) $this->company_id) {
+            return false;
+        }
+
+        // 3. Vérifier que le destinataire a l'habilitation pour cette opération
+        //    On utilise la méthode can() de Spatie (via la trait HasRoles)
+        //    L'opération correspond à une permission dans RoleName::permissions()
+        if (! $delegateUser->can($operation)) {
+            return false;
+        }
+
+        return true;
     }
 
     /**

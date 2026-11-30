@@ -7,6 +7,7 @@ use App\Enums\RoleName;
 use App\Models\User;
 use App\Services\Organisation\DepartmentService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -25,7 +26,7 @@ class UserAdministrationService
     /**
      * Crée un compte actif avec un mot de passe temporaire à changer à la première connexion.
      *
-     * @param  array{name: string, email: string, role: string, department_id?: int|null}  $data
+     * @param  array{name: string, email: string, role: string, department_id?: int|null, company_id?: int|null}  $data
      * @return array{0: User, 1: string} le compte et son mot de passe temporaire (à afficher une seule fois)
      */
     public function create(array $data, User $actor): array
@@ -39,6 +40,11 @@ class UserAdministrationService
                 'department_id' => $data['department_id'] ?? null,
                 'is_active' => true,
             ]);
+            // Étape A : compagnie choisie par le Super Administrateur, sinon celle de l'administrateur ;
+            // un Super Administrateur reste sans compagnie.
+            $user->company_id = $data['role'] === RoleName::SuperAdmin->value
+                ? null
+                : ($actor->isPlatformAccount() ? ($data['company_id'] ?? null) : $actor->company_id);
             $user->forceFill([
                 'created_by' => $actor->id,
                 'password' => $temporary,
@@ -65,17 +71,25 @@ class UserAdministrationService
         $newRole = $data['role'] ?? $previousRole;
         $roleChanged = $newRole !== $previousRole;
 
+        // Étape B (M4) : le compte principal n'est modifié que par lui-même, et ne change jamais de rôle.
+        $this->ensurePrimaryIsProtected($user, $actor, 'user', 'modifier');
+
+        if ($roleChanged && $user->is_primary) {
+            throw ValidationException::withMessages([
+                'role' => 'Le compte Super Administrateur principal garde toujours son rôle.',
+            ]);
+        }
+
         // Un administrateur ne modifie pas son propre rôle : il perdrait ses droits et sa session en cours.
         if ($roleChanged && $user->is($actor)) {
             throw ValidationException::withMessages([
-                'role' => 'Vous ne pouvez pas modifier votre propre rôle. Demandez-le à un autre Super Administrateur.',
+                'role' => 'Vous ne pouvez pas modifier votre propre rôle. Demandez-le à un autre administrateur.',
             ]);
         }
 
         DB::transaction(function () use ($user, $data, $roleChanged, $newRole) {
-            if ($roleChanged && $user->is_active && $user->isSuperAdmin()) {
-                $this->ensureAnotherActiveSuperAdminExists($user, 'role',
-                    'Impossible de retirer ce rôle : il doit toujours rester au moins un Super Administrateur actif.');
+            if ($roleChanged && $user->is_active) {
+                $this->ensureAnotherActiveAdminExists($user, 'role', 'Impossible de retirer ce rôle');
             }
 
             $user->fill(array_intersect_key($data, array_flip(['name', 'email', 'department_id'])))->save();
@@ -112,10 +126,16 @@ class UserAdministrationService
             ]);
         }
 
+        // Étape B (M4) : le compte principal n'est jamais désactivé.
+        if ($user->is_primary) {
+            throw ValidationException::withMessages([
+                'user' => 'Le compte Super Administrateur principal ne peut pas être désactivé.',
+            ]);
+        }
+
         DB::transaction(function () use ($user) {
-            if ($user->is_active && $user->isSuperAdmin()) {
-                $this->ensureAnotherActiveSuperAdminExists($user, 'user',
-                    'Impossible de désactiver ce compte : il doit toujours rester au moins un Super Administrateur actif.');
+            if ($user->is_active) {
+                $this->ensureAnotherActiveAdminExists($user, 'user', 'Impossible de désactiver ce compte');
             }
 
             $user->forceFill(['is_active' => false])->save();
@@ -143,6 +163,8 @@ class UserAdministrationService
      */
     public function resetPassword(User $user, User $actor): string
     {
+        $this->ensurePrimaryIsProtected($user, $actor, 'user', 'réinitialiser le mot de passe de');
+
         $temporary = $this->passwords->generateTemporary();
         $this->passwords->setPassword($user, $temporary, mustChange: true);
         $closed = $this->sessions->forUser($user);
@@ -160,16 +182,80 @@ class UserAdministrationService
     }
 
     /**
-     * Règle G2 : appelée dans une transaction, verrouille les comptes Super Administrateur actifs
-     * pour que deux actions simultanées ne puissent pas toutes deux réussir.
+     * Étape B (M4) : le compte principal transmet lui-même ce statut à un autre Super Administrateur
+     * actif, après confirmation de son mot de passe. Il existe donc toujours un compte principal actif.
      */
-    private function ensureAnotherActiveSuperAdminExists(User $user, string $field, string $message): void
+    public function transferPrimary(User $actor, User $target, string $currentPassword): User
     {
-        $others = User::role(RoleName::SuperAdmin->value)
-            ->where('is_active', true)
-            ->whereKeyNot($user->getKey())
-            ->lockForUpdate()
-            ->count();
+        if (! $actor->is_primary) {
+            throw ValidationException::withMessages([
+                'user' => 'Seul le compte Super Administrateur principal peut transmettre ce statut.',
+            ]);
+        }
+
+        if (! Hash::check($currentPassword, $actor->password)) {
+            throw ValidationException::withMessages(['current_password' => 'Le mot de passe saisi est incorrect.']);
+        }
+
+        if ($target->is($actor) || ! $target->is_active || ! $target->isSuperAdmin() || ! $target->isPlatformAccount()) {
+            throw ValidationException::withMessages([
+                'user' => 'Le statut de compte principal ne peut être transmis qu\'à un autre Super Administrateur actif.',
+            ]);
+        }
+
+        DB::transaction(function () use ($actor, $target) {
+            $actor->forceFill(['is_primary' => false])->save();
+            $target->forceFill(['is_primary' => true])->save();
+        });
+
+        $this->audit->log(AuditEvent::PrimaryTransferred, true, $target, details: [
+            'from' => ['id' => $actor->id, 'email' => $actor->email],
+            'to' => ['id' => $target->id, 'email' => $target->email],
+        ], actor: $actor);
+
+        return $target->fresh(['department', 'company']);
+    }
+
+    /**
+     * Le compte principal n'est jamais modifié par un autre compte, même Super Administrateur.
+     */
+    private function ensurePrimaryIsProtected(User $user, User $actor, string $field, string $action): void
+    {
+        if ($user->is_primary && ! $user->is($actor)) {
+            throw ValidationException::withMessages([
+                $field => "Le compte Super Administrateur principal est protégé : vous ne pouvez pas {$action} ce compte.",
+            ]);
+        }
+    }
+
+    /**
+     * Règle G2, étendue à l'étape A : il reste toujours au moins un Super Administrateur actif sur la
+     * plateforme, et au moins un Administrateur de compagnie actif dans chaque compagnie.
+     * Appelée dans une transaction : les comptes concernés sont verrouillés pour que deux actions
+     * simultanées ne puissent pas toutes deux réussir.
+     */
+    private function ensureAnotherActiveAdminExists(User $user, string $field, string $action): void
+    {
+        $role = $user->roleName();
+
+        if ($role === RoleName::SuperAdmin) {
+            $others = User::role(RoleName::SuperAdmin->value)
+                ->where('is_active', true)
+                ->whereKeyNot($user->getKey())
+                ->lockForUpdate()
+                ->count();
+            $message = "{$action} : il doit toujours rester au moins un Super Administrateur actif.";
+        } elseif ($role === RoleName::CompanyAdmin) {
+            $others = User::role(RoleName::CompanyAdmin->value)
+                ->where('company_id', $user->company_id)
+                ->where('is_active', true)
+                ->whereKeyNot($user->getKey())
+                ->lockForUpdate()
+                ->count();
+            $message = "{$action} : il doit toujours rester au moins un Administrateur de compagnie actif dans cette compagnie.";
+        } else {
+            return;
+        }
 
         if ($others === 0) {
             throw ValidationException::withMessages([$field => $message]);

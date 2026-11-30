@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Enums\RoleName;
 use App\Models\Client;
+use App\Models\Company;
 use App\Models\Department;
 use App\Models\User;
 use App\Services\Security\LoginLockoutService;
@@ -37,7 +38,11 @@ class PostmanTestAccountsSeeder extends Seeder
      * @var array<string, array{0: string, 1: RoleName, 2: string, 3: bool, 4: bool, 5: bool}>
      */
     public const ACCOUNTS = [
-        'admin' => ['postman.admin@postman.test', RoleName::SuperAdmin, 'PostmanAdmin2026', true, false, false],
+        // Étape A : l'administrateur de test administre la compagnie DC-KNOWING ; la plateforme a son propre compte.
+        'admin' => ['postman.admin@postman.test', RoleName::CompanyAdmin, 'PostmanAdmin2026', true, false, false],
+        'platform' => ['postman.plateforme@postman.test', RoleName::SuperAdmin, 'PostmanPlateforme2026', true, false, false],
+        // Administrateur d'une seconde compagnie de test, pour vérifier l'isolation des données.
+        'other_admin' => ['postman.autre@postman.test', RoleName::CompanyAdmin, 'PostmanAutre2026', true, false, false],
         'standard' => ['postman.collaborateur@postman.test', RoleName::Collaborator, 'PostmanCollab2026', true, false, true],
         'director' => ['postman.directeur@postman.test', RoleName::Director, 'PostmanDirect2026', true, false, false],
         'inactive' => ['postman.desactive@postman.test', RoleName::Collaborator, 'PostmanInactif2026', false, false, true],
@@ -45,7 +50,11 @@ class PostmanTestAccountsSeeder extends Seeder
         'lockout' => ['postman.verrouillage@postman.test', RoleName::Collaborator, 'PostmanVerrou2026', true, false, true],
         'reset' => ['postman.reinit@postman.test', RoleName::Collaborator, 'PostmanReinit2026', true, false, true],
         'dept_manager' => ['postman.responsable@postman.test', RoleName::DepartmentManager, 'PostmanRespDep2026', true, false, true],
+        'ged_manager' => ['postman.ged@postman.test', RoleName::GedManager, 'PostmanGed2026', true, false, false],
     ];
+
+    /** Code de la seconde compagnie de test (isolation des données, étape A). */
+    public const OTHER_COMPANY_CODE = 'PMTEST';
 
     /** Préfixe des codes de départements créés par la collection, effacés à chaque remise à zéro. */
     public const DEPARTMENT_CODE_PREFIX = 'PM-';
@@ -66,8 +75,18 @@ class PostmanTestAccountsSeeder extends Seeder
         DB::transaction(function () use ($passwords, $lockouts) {
             $this->resetPreviousRun($lockouts);
 
-            $department = Department::firstOrCreate(
-                ['code' => 'DEP-TEST'],
+            // Étape A : les comptes de test appartiennent à DC-KNOWING, sauf le compte de la plateforme
+            // (sans compagnie) et l'administrateur de la seconde compagnie de test.
+            $company = Company::query()->where('code', 'DCK')->firstOrFail();
+            $otherCompany = Company::query()->firstOrCreate(
+                ['code' => self::OTHER_COMPANY_CODE],
+                ['name' => 'Compagnie de test Postman', 'slug' => 'pmtest', 'is_active' => true],
+            );
+            $otherCompany->forceFill(['is_active' => true])->save();
+            app(\App\Services\Organisation\FolderService::class)->ensureReferenceTree($otherCompany->id);
+
+            $department = Department::withoutGlobalScopes()->firstOrCreate(
+                ['company_id' => $company->id, 'code' => 'DEP-TEST'],
                 ['name' => 'Département de test', 'is_active' => true],
             );
             $department->forceFill(['name' => 'Département de test', 'is_active' => true])->save();
@@ -78,6 +97,11 @@ class PostmanTestAccountsSeeder extends Seeder
                     'email' => $email,
                     'password' => $password,
                     'department_id' => $withDepartment ? $department->id : null,
+                    'company_id' => match (true) {
+                        $role === RoleName::SuperAdmin => null,
+                        $key === 'other_admin' => $otherCompany->id,
+                        default => $company->id,
+                    },
                     'is_active' => $active,
                 ]);
                 $user->forceFill(['must_change_password' => $mustChange, 'password_changed_at' => now()])->save();
@@ -129,6 +153,11 @@ class PostmanTestAccountsSeeder extends Seeder
 
         // Départements créés par la collection lors d'une exécution précédente (codes « PM-… »).
         Department::query()->where('code', 'like', self::DEPARTMENT_CODE_PREFIX.'%')->delete();
+
+        // Départements créés dans la compagnie de test par le dossier MULTI-COMPAGNIES (étape A).
+        if ($otherCompanyId = Company::query()->where('code', self::OTHER_COMPANY_CODE)->value('id')) {
+            Department::withoutGlobalScopes()->where('company_id', $otherCompanyId)->delete();
+        }
 
         // Clients créés par la collection lors d'une exécution précédente (dénominations « POSTMAN… »).
         Client::query()->where('name', 'like', self::CLIENT_NAME_PREFIX.'%')->delete();

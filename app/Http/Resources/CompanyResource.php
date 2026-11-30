@@ -1,0 +1,43 @@
+<?php
+
+namespace App\Http\Resources;
+
+use App\Models\Company;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+/**
+ * Compagnie telle que présentée au Super Administrateur (étape A).
+ *
+ * @mixin Company
+ */
+class CompanyResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        return [
+            'id' => $this->id,
+            'code' => $this->code,
+            'name' => $this->name,
+            'rccm' => $this->rccm,
+            'dfe' => $this->dfe,
+            'address' => $this->address,
+            'phone' => $this->phone,
+            'email' => $this->email,
+            'is_active' => (bool) $this->is_active,
+            'logo_url' => $this->logoUrl(),
+            'users_count' => $this->whenCounted('users'),
+            'administrators' => $this->whenLoaded('administrators', fn () => $this->administrators->map(fn ($user) => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'is_active' => (bool) $user->is_active,
+            ])->values()),
+            'created_at' => $this->created_at?->toIso8601String(),
+            'created_by' => $this->whenLoaded('creator', fn () => $this->creator ? ['id' => $this->creator->id, 'name' => $this->creator->name] : null),
+        ];
+    }
+}

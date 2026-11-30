@@ -7,6 +7,12 @@ use App\Enums\RoleName;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
+/**
+ * Création d'un compte (lot 1.2 ; étape A : deux niveaux d'administration).
+ *
+ * - Administrateur de compagnie : le compte est créé dans sa compagnie, jamais avec le rôle Super Administrateur.
+ * - Super Administrateur (plateforme) : il choisit la compagnie ; un Super Administrateur n'a pas de compagnie.
+ */
 class StoreUserRequest extends FormRequest
 {
     public function authorize(): bool
@@ -26,11 +32,22 @@ class StoreUserRequest extends FormRequest
      */
     public function rules(): array
     {
+        $platform = $this->user()?->isPlatformAccount() ?? false;
+        $creatingSuperAdmin = $this->input('role') === RoleName::SuperAdmin->value;
+
         return [
             'name' => ['required', 'string', 'min:2', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')],
-            'role' => ['required', Rule::enum(RoleName::class)],
-            'department_id' => ['nullable', 'integer', Rule::exists('departments', 'id')->where('is_active', true)],
+            'role' => [
+                'required',
+                Rule::exists('roles', 'name')->where('guard_name', 'web'),
+                // Seul le Super Administrateur crée un autre Super Administrateur.
+                Rule::notIn($platform ? [] : [RoleName::SuperAdmin->value]),
+            ],
+            'company_id' => $platform && ! $creatingSuperAdmin
+                ? ['required', 'integer', Rule::exists('compagnies', 'id')->where('is_active', true)]
+                : ['prohibited'],
+            'department_id' => ['nullable', 'integer', $this->departmentRule()],
         ];
     }
 
@@ -41,6 +58,34 @@ class StoreUserRequest extends FormRequest
     {
         return [
             'email.unique' => 'Un compte existe déjà avec cette adresse e-mail.',
+            'role.not_in' => 'Ce rôle est réservé au Super Administrateur de la plateforme.',
+            'company_id.required' => 'Sélectionnez la compagnie du compte.',
+            'company_id.exists' => 'Cette compagnie n\'existe pas ou est désactivée.',
+            'company_id.prohibited' => $this->user()?->isPlatformAccount()
+                ? 'Un Super Administrateur n\'appartient à aucune compagnie.'
+                : 'La compagnie du compte est celle de votre compte.',
+            'department_id.exists' => 'Ce département n\'existe pas dans cette compagnie ou est désactivé.',
         ];
+    }
+
+    /**
+     * Compagnie du futur compte : celle choisie par le Super Administrateur, sinon celle de l'administrateur.
+     */
+    public function targetCompanyId(): ?int
+    {
+        if ($this->input('role') === RoleName::SuperAdmin->value) {
+            return null;
+        }
+
+        $id = $this->user()?->isPlatformAccount() ? $this->input('company_id') : $this->user()?->company_id;
+
+        return $id === null ? null : (int) $id;
+    }
+
+    private function departmentRule(): \Illuminate\Validation\Rules\Exists
+    {
+        return Rule::exists('departments', 'id')
+            ->where('is_active', true)
+            ->where('company_id', $this->targetCompanyId() ?? 0);
     }
 }

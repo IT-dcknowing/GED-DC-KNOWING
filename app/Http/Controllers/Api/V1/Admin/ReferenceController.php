@@ -21,8 +21,16 @@ class ReferenceController extends Controller
      * appliquées) et leur nombre de comptes. La répartition des permissions est provisoire
      * (en attente de validation par la Direction) mais pleinement en vigueur.
      */
-    public function roles(): JsonResponse
+    public function roles(\Illuminate\Http\Request $request): JsonResponse
     {
+        $actor = $request->user();
+        // Étape A : le rôle Super Administrateur n'est visible que de la plateforme ;
+        // les compteurs d'un administrateur de compagnie ne portent que sur sa compagnie.
+        $roles = array_values(array_filter(
+            RoleName::cases(),
+            fn (RoleName $role) => $actor->isPlatformAccount() || ! $role->isPlatformRole(),
+        ));
+
         $stored = Role::query()
             ->where('guard_name', 'web')
             ->with('permissions:id,name')
@@ -32,6 +40,9 @@ class ReferenceController extends Controller
         // Nombre de comptes par rôle, lu directement dans la table de liaison de spatie/laravel-permission.
         $counts = DB::table(config('permission.table_names.model_has_roles'))
             ->where('model_type', (new User)->getMorphClass())
+            ->when(! $actor->isPlatformAccount(), fn ($q) => $q
+                ->join('users', 'users.id', '=', 'model_id')
+                ->where('users.company_id', $actor->company_id))
             ->selectRaw('role_id, count(*) as total')
             ->groupBy('role_id')
             ->pluck('total', 'role_id');
@@ -53,7 +64,7 @@ class ReferenceController extends Controller
                         'label' => $permissionLabel($name),
                     ])->all(),
                 ];
-            }, RoleName::cases()),
+            }, $roles),
             'meta' => [
                 'permissions' => array_map(
                     fn (PermissionName $p) => ['key' => $p->value, 'label' => $p->label()],

@@ -32,8 +32,8 @@ class AccountAdministrationTest extends TestCase
 
     public function test_g1_an_administrator_cannot_deactivate_their_own_account(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
-        $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
+        $this->makeUser(RoleName::CompanyAdmin);
 
         $this->actingAs($admin)->postJson("/api/v1/admin/users/{$admin->id}/deactivate")
             ->assertUnprocessable()
@@ -84,43 +84,43 @@ class AccountAdministrationTest extends TestCase
 
     public function test_g2_super_administrators_can_be_managed_while_another_one_stays_active(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
-        $second = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
+        $second = $this->makeUser(RoleName::CompanyAdmin);
 
         $this->actingAs($admin)->postJson("/api/v1/admin/users/{$second->id}/deactivate")->assertOk();
         $this->actingAs($admin)->postJson("/api/v1/admin/users/{$second->id}/activate")->assertOk();
         $this->actingAs($admin)->patchJson("/api/v1/admin/users/{$second->id}", ['role' => 'directeur'])->assertOk();
 
-        $this->assertSame(1, User::role('super_admin')->where('is_active', true)->count());
+        $this->assertSame(1, User::role('admin_compagnie')->where('is_active', true)->count());
     }
 
     public function test_a1_an_administrator_cannot_change_their_own_role(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin, ['name' => 'Nom initial']);
-        $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin, ['name' => 'Nom initial']);
+        $this->makeUser(RoleName::CompanyAdmin);
         $this->insertSession($admin, 'session-admin');
 
         $this->actingAs($admin)->patchJson("/api/v1/admin/users/{$admin->id}", ['role' => 'directeur'])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['role' => 'Vous ne pouvez pas modifier votre propre rôle.']);
 
-        $this->assertSame(RoleName::SuperAdmin, $admin->fresh()->roleName());
+        $this->assertSame(RoleName::CompanyAdmin, $admin->fresh()->roleName());
         $this->assertSame(1, $this->sessionCount($admin), 'Sa session ne doit pas être fermée.');
     }
 
     public function test_a1_an_administrator_can_still_update_other_fields_of_their_own_account(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin, ['name' => 'Nom initial']);
+        $admin = $this->makeUser(RoleName::CompanyAdmin, ['name' => 'Nom initial']);
 
         // Le même rôle renvoyé avec le formulaire n'est pas un changement de rôle.
-        $this->actingAs($admin)->patchJson("/api/v1/admin/users/{$admin->id}", ['name' => 'Nom corrigé', 'role' => 'super_admin'])
+        $this->actingAs($admin)->patchJson("/api/v1/admin/users/{$admin->id}", ['name' => 'Nom corrigé', 'role' => 'admin_compagnie'])
             ->assertOk()
             ->assertJsonPath('data.name', 'Nom corrigé');
     }
 
     public function test_a2_percent_and_underscore_are_searched_literally(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin, ['name' => 'Admin Principal', 'email' => 'admin@exemple.test']);
+        $admin = $this->makeUser(RoleName::CompanyAdmin, ['name' => 'Admin Principal', 'email' => 'admin@exemple.test']);
         $this->makeUser(attributes: ['name' => 'Taux 100% atteint', 'email' => 'taux@exemple.test']);
         $this->makeUser(attributes: ['name' => 'Jean_Paul Martin', 'email' => 'jean@exemple.test']);
         $this->makeUser(attributes: ['name' => 'Jean Paul Durand', 'email' => 'jp@exemple.test']);
@@ -138,7 +138,7 @@ class AccountAdministrationTest extends TestCase
 
     public function test_a3_lock_status_is_reported_per_account_in_list_and_detail(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin, ['name' => 'Admin']);
+        $admin = $this->makeUser(RoleName::CompanyAdmin, ['name' => 'Admin']);
         $locked = $this->makeUser(attributes: ['name' => 'Bloqué', 'email' => 'bloque@exemple.test']);
         $this->makeUser(attributes: ['name' => 'Libre', 'email' => 'libre@exemple.test']);
         for ($i = 1; $i <= 5; $i++) {
@@ -155,7 +155,7 @@ class AccountAdministrationTest extends TestCase
 
     public function test_a4_account_detail_shows_creation_date_and_creator(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin, ['name' => 'Admin Créateur']);
+        $admin = $this->makeUser(RoleName::CompanyAdmin, ['name' => 'Admin Créateur']);
 
         $id = $this->actingAs($admin)
             ->postJson('/api/v1/admin/users', ['name' => 'Nouveau', 'email' => 'nouveau@exemple.test', 'role' => 'collaborateur'])
@@ -174,7 +174,7 @@ class AccountAdministrationTest extends TestCase
 
     public function test_roles_list_exposes_descriptions_applied_permissions_and_account_counts(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
         $this->makeUser(RoleName::Auditor);
         $this->makeUser(RoleName::Auditor);
 
@@ -183,17 +183,18 @@ class AccountAdministrationTest extends TestCase
 
         $this->assertCount(7, $roles);
         $this->assertSame(2, $roles['auditeur']['users_count']);
-        $this->assertSame(1, $roles['super_admin']['users_count']);
+        $this->assertSame(1, $roles['admin_compagnie']['users_count']);
+        $this->assertArrayNotHasKey('super_admin', $roles, 'Le rôle de la plateforme est masqué à une compagnie.');
         $this->assertStringContainsString('Consultation seule', $roles['auditeur']['description']);
         $this->assertCount(count(PermissionName::cases()), $response->json('meta.permissions'));
 
         // Les permissions affichées sont celles réellement appliquées par l'application.
-        foreach (RoleName::cases() as $role) {
+        foreach (array_filter(RoleName::cases(), fn (RoleName $r) => ! $r->isPlatformRole()) as $role) {
             $expected = collect($role->permissions())->map->value->sort()->values()->all();
             $this->assertSame($expected, collect($roles[$role->value]['permissions'])->pluck('key')->all(), $role->value);
         }
         $this->assertSame(
-            ['key' => 'documents.download', 'label' => 'Télécharger des documents'],
+            ['key' => 'documents.download', 'label' => 'Télécharger des documents', 'module' => 'Gestion documentaire', 'platform_only' => false],
             $roles['auditeur']['permissions'][0],
         );
     }
@@ -208,7 +209,7 @@ class AccountAdministrationTest extends TestCase
 
     public function test_account_creation_validates_input(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin, ['email' => 'admin@exemple.test']);
+        $admin = $this->makeUser(RoleName::CompanyAdmin, ['email' => 'admin@exemple.test']);
 
         $this->actingAs($admin)->postJson('/api/v1/admin/users', [
             'name' => 'Doublon', 'email' => 'ADMIN@exemple.test', 'role' => 'inexistant', 'department_id' => 999,
@@ -217,7 +218,7 @@ class AccountAdministrationTest extends TestCase
 
     public function test_account_can_be_linked_to_a_department(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
         $department = Department::create(['code' => 'DEP-TEST', 'name' => 'Département de test']);
 
         $this->actingAs($admin)->postJson('/api/v1/admin/users', [
@@ -227,7 +228,7 @@ class AccountAdministrationTest extends TestCase
 
     public function test_admin_reset_generates_a_new_temporary_password_and_closes_sessions(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
         $user = $this->makeUser(attributes: ['email' => 'f.bamba@exemple.test']);
         $this->insertSession($user, 'session-1');
 
@@ -244,7 +245,7 @@ class AccountAdministrationTest extends TestCase
 
     public function test_admin_sees_and_lifts_a_lock(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
         $user = $this->makeUser(attributes: ['email' => 'f.bamba@exemple.test']);
         for ($i = 1; $i <= 5; $i++) {
             $this->attemptLogin('f.bamba@exemple.test', 'Mauvais2026x');
@@ -262,9 +263,10 @@ class AccountAdministrationTest extends TestCase
 
     public function test_user_list_can_be_filtered(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin, ['name' => 'Admin']);
-        $this->makeUser(RoleName::Auditor, ['name' => 'Claire Auditrice']);
-        $this->makeUser(RoleName::Collaborator, ['name' => 'Yann Inactif', 'is_active' => false]);
+        // Adresses fixées : une adresse aléatoire de la factory pourrait contenir « claire » et fausser la recherche.
+        $admin = $this->makeUser(RoleName::CompanyAdmin, ['name' => 'Admin', 'email' => 'admin@exemple.test']);
+        $this->makeUser(RoleName::Auditor, ['name' => 'Claire Auditrice', 'email' => 'auditrice@exemple.test']);
+        $this->makeUser(RoleName::Collaborator, ['name' => 'Yann Inactif', 'email' => 'yann@exemple.test', 'is_active' => false]);
 
         $this->actingAs($admin)->getJson('/api/v1/admin/users?role=auditeur')
             ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'Claire Auditrice');
@@ -276,7 +278,7 @@ class AccountAdministrationTest extends TestCase
 
     public function test_reference_lists_are_available_to_the_administrator(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
 
         $this->actingAs($admin)->getJson('/api/v1/admin/roles')->assertOk()->assertJsonCount(7, 'data');
         $this->actingAs($admin)->getJson('/api/v1/admin/departments')->assertOk();

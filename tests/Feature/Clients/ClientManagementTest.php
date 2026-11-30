@@ -38,7 +38,7 @@ class ClientManagementTest extends TestCase
         $this->makeClient('CLI-0001', 'CLIENT COMPTA', [$this->compta]);
         $this->makeClient('CLI-0002', 'CLIENT FISCAL', [$this->fiscal]);
 
-        foreach ([RoleName::SuperAdmin, RoleName::Director, RoleName::GedManager] as $role) {
+        foreach ([RoleName::CompanyAdmin, RoleName::Director, RoleName::GedManager] as $role) {
             $this->actingAs($this->makeUser($role))->getJson('/api/v1/clients')
                 ->assertOk()
                 ->assertJsonCount(2, 'data')
@@ -115,7 +115,7 @@ class ClientManagementTest extends TestCase
     {
         Department::create(['code' => 'DEP-03', 'name' => 'Social', 'is_active' => false]);
 
-        $this->actingAs($this->makeUser(RoleName::SuperAdmin))->getJson('/api/v1/clients')
+        $this->actingAs($this->makeUser(RoleName::CompanyAdmin))->getJson('/api/v1/clients')
             ->assertOk()
             ->assertJsonCount(2, 'departments')
             ->assertJsonPath('departments.0.code', 'DEP-01')
@@ -139,7 +139,7 @@ class ClientManagementTest extends TestCase
 
     public function test_a_client_is_created_with_a_generated_code_and_departments(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
 
         $this->actingAs($admin)->postJson('/api/v1/clients', [
             'name' => '  nouvelle affaire sarl ',
@@ -185,7 +185,7 @@ class ClientManagementTest extends TestCase
 
     public function test_name_departments_email_and_code_are_validated(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
 
         $this->actingAs($admin)->postJson('/api/v1/clients', [
             'name' => 'AB',
@@ -228,7 +228,7 @@ class ClientManagementTest extends TestCase
         $this->assertDatabaseMissing('clients', ['name' => 'CLIENT REFUSÉ']);
         $this->assertSame('CLIENT COMPTA', $client->fresh()->name);
 
-        foreach ([RoleName::GedManager, RoleName::SuperAdmin] as $role) {
+        foreach ([RoleName::GedManager, RoleName::CompanyAdmin] as $role) {
             $this->actingAs($this->makeUser($role))->postJson('/api/v1/clients', [
                 'name' => 'CLIENT '.$role->value,
                 'department_ids' => [$this->compta->id],
@@ -239,7 +239,7 @@ class ClientManagementTest extends TestCase
 
     public function test_update_changes_fields_and_departments_but_never_the_code(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
         $client = $this->makeClient('CLI-0001', 'CLIENT COMPTA', [$this->compta]);
 
         $this->actingAs($admin)->patchJson("/api/v1/clients/{$client->id}", [
@@ -273,7 +273,7 @@ class ClientManagementTest extends TestCase
 
     public function test_an_unchanged_update_is_not_journaled(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
         $client = $this->makeClient('CLI-0001', 'CLIENT COMPTA', [$this->compta]);
 
         $this->actingAs($admin)->patchJson("/api/v1/clients/{$client->id}", ['name' => 'CLIENT COMPTA'])->assertOk();
@@ -289,7 +289,7 @@ class ClientManagementTest extends TestCase
         $this->makeClient('CLI-0002', 'SOCIÉTÉ 100_', [$this->fiscal]);
         $this->makeClient('CLI-0003', 'AUTRE CLIENT', [$this->compta]);
 
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
 
         $this->actingAs($admin)->getJson('/api/v1/clients?search=100%25')
             ->assertOk()
@@ -320,7 +320,7 @@ class ClientManagementTest extends TestCase
     {
         $client = $this->makeClient('CLI-0001', 'CLIENT COMPTA', [$this->compta]);
 
-        $this->actingAs($this->makeUser(RoleName::SuperAdmin))
+        $this->actingAs($this->makeUser(RoleName::CompanyAdmin))
             ->deleteJson("/api/v1/clients/{$client->id}")
             ->assertMethodNotAllowed()
             ->assertJsonPath('code', 'METHOD_NOT_ALLOWED');

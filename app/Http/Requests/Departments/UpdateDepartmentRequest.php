@@ -30,7 +30,7 @@ class UpdateDepartmentRequest extends FormRequest
     {
         return [
             'code' => ['prohibited'],
-            'name' => ['sometimes', 'required', 'string', 'min:2', 'max:120', Rule::unique('departments', 'name')->ignore($this->route('department'))],
+            'name' => ['sometimes', 'required', 'string', 'min:2', 'max:120', Rule::unique('departments', 'name')->where('company_id', $this->user()?->company_id)->ignore($this->route('department'))],
             'manager_id' => ['sometimes', 'nullable', 'integer'],
         ];
     }

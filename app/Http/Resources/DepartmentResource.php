@@ -32,7 +32,7 @@ class DepartmentResource extends JsonResource
             'members' => $this->whenLoaded('users', fn () => $this->users->map(fn (User $user) => [
                 'id' => $user->id,
                 'name' => $user->name,
-                'role' => ($role = $user->roleName()) ? ['key' => $role->value, 'label' => $role->label()] : null,
+                'role' => $user->roleKey() ? ['key' => $user->roleKey(), 'label' => $user->roleLabel()] : null,
                 'is_active' => $user->is_active,
                 'is_manager' => (int) $user->id === (int) $this->manager_id,
             ])->values()),

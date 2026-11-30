@@ -73,6 +73,11 @@ class CreateAdminCommand extends Command
             $passwords->recordCurrent($user);
             $user->syncRoles([RoleName::SuperAdmin->value]);
 
+            // Étape B (M4) : le premier Super Administrateur de la plateforme devient le compte principal.
+            if (! User::query()->where('is_primary', true)->exists()) {
+                $user->forceFill(['is_primary' => true])->save();
+            }
+
             return $user;
         });
 

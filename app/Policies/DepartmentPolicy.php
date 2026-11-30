@@ -47,7 +47,7 @@ class DepartmentPolicy
      */
     public function seesAll(User $user): bool
     {
-        return $this->manages($user) || ($user->roleName()?->hasCabinetWideScope() ?? false);
+        return $this->manages($user) || $user->hasCompanyWideScope();
     }
 
     private function manages(User $user): bool

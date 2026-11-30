@@ -1,0 +1,161 @@
+<?php
+
+namespace App\Services\Security;
+
+use App\Enums\AuditEvent;
+use App\Enums\PermissionName;
+use App\Enums\RoleName;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
+
+/**
+ * Groupes d'utilisateurs (rôles) et habilitations supplémentaires (étape D, décision M3).
+ *
+ * - Catalogue commun, géré par le Super Administrateur de la plateforme (roles.manage).
+ * - Rôles système : code figé, portée figée ; le Super Administrateur et l'Administrateur de
+ *   compagnie gardent des droits verrouillés (protection du compte principal, M4).
+ * - Une permission de plateforme n'est jamais donnée à un groupe ni à un compte de compagnie.
+ */
+class RoleService
+{
+    public const SCOPES = [
+        'cabinet' => 'Toute la compagnie',
+        'departement' => 'Son département',
+        'nominatif' => 'Accès nominatifs uniquement',
+    ];
+
+    public function __construct(private readonly AuditLogger $audit) {}
+
+    /**
+     * @param  array{key: string, label: string, description?: string|null, scope: string, permissions?: list<string>}  $data
+     */
+    public function create(array $data, User $actor): Role
+    {
+        $permissions = $this->companyPermissions($data['permissions'] ?? []);
+
+        $role = DB::transaction(function () use ($data, $permissions) {
+            $role = Role::create(['name' => $data['key'], 'guard_name' => 'web']);
+            $role->forceFill([
+                'label' => $data['label'],
+                'description' => $data['description'] ?? null,
+                'is_system' => false,
+                'scope' => $data['scope'],
+            ])->save();
+            $role->syncPermissions($permissions);
+
+            return $role;
+        });
+
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $this->audit->log(AuditEvent::RoleCreated, true, details: [
+            'role' => $role->name,
+            'scope' => $role->scope,
+            'permissions' => $permissions,
+        ], actor: $actor);
+
+        return $role;
+    }
+
+    /**
+     * @param  array{label?: string, description?: string|null, scope?: string, permissions?: list<string>}  $data
+     */
+    public function update(Role $role, array $data, User $actor): Role
+    {
+        $system = RoleName::tryFrom($role->name);
+
+        if (array_key_exists('permissions', $data) && $system?->hasLockedPermissions()) {
+            throw ValidationException::withMessages([
+                'permissions' => 'Les droits de ce groupe sont verrouillés et ne se modifient pas.',
+            ]);
+        }
+
+        if (array_key_exists('scope', $data) && $role->is_system && $data['scope'] !== $role->scope) {
+            throw ValidationException::withMessages([
+                'scope' => 'La portée d\'un groupe système ne se modifie pas.',
+            ]);
+        }
+
+        $before = $role->permissions->pluck('name')->sort()->values()->all();
+
+        DB::transaction(function () use ($role, $data) {
+            $role->forceFill(array_intersect_key($data, array_flip(['label', 'description', 'scope'])))->save();
+
+            if (array_key_exists('permissions', $data)) {
+                $role->syncPermissions($this->companyPermissions($data['permissions'], $role));
+            }
+        });
+
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $after = $role->fresh('permissions')->permissions->pluck('name')->sort()->values()->all();
+        $this->audit->log(AuditEvent::RoleUpdated, true, details: [
+            'role' => $role->name,
+            'fields' => array_keys(array_intersect_key($data, array_flip(['label', 'description', 'scope']))),
+            'added' => array_values(array_diff($after, $before)),
+            'removed' => array_values(array_diff($before, $after)),
+        ], actor: $actor);
+
+        return $role->fresh('permissions');
+    }
+
+    /**
+     * Habilitations supplémentaires d'un compte : permissions données en plus de celles de son groupe.
+     *
+     * @param  list<string>  $permissions
+     */
+    public function syncUserPermissions(User $user, array $permissions, User $actor): User
+    {
+        if ($user->isPlatformAccount()) {
+            throw ValidationException::withMessages([
+                'user' => 'Un compte de la plateforme ne reçoit pas d\'habilitation supplémentaire.',
+            ]);
+        }
+
+        $before = $user->getDirectPermissions()->pluck('name')->sort()->values()->all();
+        $fromRole = $user->roleRecord()?->permissions->pluck('name')->all() ?? [];
+        // Seules les permissions que le groupe ne donne pas déjà sont enregistrées.
+        $extra = array_values(array_diff($this->companyPermissions($permissions), $fromRole));
+
+        $user->syncPermissions($extra);
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $after = collect($extra)->sort()->values()->all();
+        $this->audit->log(AuditEvent::UserPermissionsUpdated, true, $user, details: [
+            'added' => array_values(array_diff($after, $before)),
+            'removed' => array_values(array_diff($before, $after)),
+        ], actor: $actor);
+
+        return $user->fresh(['roles', 'permissions']);
+    }
+
+    /**
+     * Garde les permissions connues, sans celles de la plateforme (sauf pour le rôle Super Administrateur).
+     *
+     * @param  list<string>  $permissions
+     * @return list<string>
+     */
+    private function companyPermissions(array $permissions, ?Role $role = null): array
+    {
+        $platformRole = $role !== null && RoleName::tryFrom($role->name)?->isPlatformRole();
+
+        foreach ($permissions as $name) {
+            $permission = PermissionName::tryFrom($name);
+
+            if ($permission === null) {
+                throw ValidationException::withMessages(['permissions' => "Permission inconnue : {$name}."]);
+            }
+
+            if ($permission->isPlatformOnly() && ! $platformRole) {
+                throw ValidationException::withMessages([
+                    'permissions' => "La permission « {$permission->label()} » est réservée à la plateforme.",
+                ]);
+            }
+        }
+
+        return array_values(array_unique($permissions));
+    }
+}

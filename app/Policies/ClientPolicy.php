@@ -4,18 +4,19 @@ namespace App\Policies;
 
 use App\Enums\PermissionName;
 use App\Enums\RoleName;
+use App\Models\AccessGrant;
 use App\Models\Client;
 use App\Models\User;
 
 /**
- * Droits sur les clients (lot 2.1, décisions C1 à C4).
+ * Droits sur les clients (lot 2.1, décisions C1 à C4 ; étape A : isolation par compagnie).
  *
- * Consultation : les rôles transverses voient tout le cabinet ; le Responsable de
- * Département et le Collaborateur voient les clients de leur département (réglage
- * provisoire Q-14, en attendant les autorisations du lot 2.4). Le Stagiaire et
- * l'Auditeur ne voient aucun client avant ce lot.
+ * Consultation, toujours limitée à la compagnie du compte : les rôles transverses voient toute
+ * la compagnie ; le Responsable de Département et le Collaborateur voient les clients de leur
+ * département (Q-14) ; le Stagiaire et l'Auditeur ne voient que les clients ouverts par un accès
+ * exceptionnel (lot 2.4). Un compte global (Super Administrateur) ne voit aucun client (M1).
  *
- * Écriture : permission clients.manage (Super Administrateur et Responsable GED).
+ * Écriture : permission clients.manage, dans la compagnie du compte.
  */
 class ClientPolicy
 {
@@ -26,7 +27,21 @@ class ClientPolicy
 
     public function view(User $user, Client $client): bool
     {
+        if (! $this->sameCompany($user, $client)) {
+            return false;
+        }
+
         if ($this->seesAll($user)) {
+            return true;
+        }
+
+        // Accès exceptionnel (lot 2.4).
+        if (AccessGrant::query()
+            ->where('user_id', $user->id)
+            ->where('grantable_type', Client::class)
+            ->where('grantable_id', $client->id)
+            ->exists()
+        ) {
             return true;
         }
 
@@ -37,27 +52,32 @@ class ClientPolicy
 
     public function create(User $user): bool
     {
-        return $user->hasPermissionTo(PermissionName::ClientsManage->value);
+        return ! $user->isPlatformAccount() && $user->hasPermissionTo(PermissionName::ClientsManage->value);
     }
 
     public function update(User $user, Client $client): bool
     {
-        return $user->hasPermissionTo(PermissionName::ClientsManage->value);
+        return $this->sameCompany($user, $client) && $user->hasPermissionTo(PermissionName::ClientsManage->value);
     }
 
     /**
-     * Vrai si le compte voit tous les clients du cabinet.
+     * Vrai si le compte voit tous les clients de sa compagnie.
      */
     public function seesAll(User $user): bool
     {
-        return $user->roleName()?->hasCabinetWideScope() ?? false;
+        return $user->hasCompanyWideScope();
     }
 
     /**
-     * Vrai si le compte est limité aux clients de son département (Q-14 provisoire).
+     * Vrai si le compte est limité aux clients de son département (Q-14).
      */
     public function seesDepartmentScope(User $user): bool
     {
-        return in_array($user->roleName(), [RoleName::DepartmentManager, RoleName::Collaborator], true);
+        return $user->hasDepartmentScope();
+    }
+
+    private function sameCompany(User $user, Client $client): bool
+    {
+        return $user->company_id !== null && (int) $user->company_id === (int) $client->company_id;
     }
 }

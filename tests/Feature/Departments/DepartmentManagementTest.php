@@ -35,7 +35,7 @@ class DepartmentManagementTest extends TestCase
 
     public function test_d1_cabinet_wide_roles_see_every_department(): void
     {
-        foreach ([RoleName::SuperAdmin, RoleName::Director, RoleName::GedManager] as $role) {
+        foreach ([RoleName::CompanyAdmin, RoleName::Director, RoleName::GedManager] as $role) {
             $this->actingAs($this->makeUser($role))->getJson('/api/v1/departments')
                 ->assertOk()
                 ->assertJsonCount(2, 'data')
@@ -132,7 +132,7 @@ class DepartmentManagementTest extends TestCase
 
     public function test_d2_super_administrator_creates_a_department_without_manager(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
 
         $this->actingAs($admin)->postJson('/api/v1/departments', ['code' => ' dep-03 ', 'name' => '  Social   et Paie '])
             ->assertCreated()
@@ -175,7 +175,7 @@ class DepartmentManagementTest extends TestCase
 
     public function test_d7_code_format_and_uniqueness_are_enforced(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
 
         foreach (['DEP_04', 'D', 'DÉP-04', 'DEP 04', str_repeat('A', 21)] as $code) {
             $this->actingAs($admin)->postJson('/api/v1/departments', ['code' => $code, 'name' => 'Nom '.$code])
@@ -196,7 +196,7 @@ class DepartmentManagementTest extends TestCase
 
     public function test_d7_code_cannot_be_changed(): void
     {
-        $this->actingAs($this->makeUser(RoleName::SuperAdmin))
+        $this->actingAs($this->makeUser(RoleName::CompanyAdmin))
             ->patchJson("/api/v1/departments/{$this->compta->id}", ['code' => 'DEP-99', 'name' => 'Comptabilité générale'])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['code' => 'ne peut pas être modifié']);
@@ -207,7 +207,7 @@ class DepartmentManagementTest extends TestCase
 
     public function test_renaming_is_journaled_and_an_unchanged_update_is_not(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
 
         $this->actingAs($admin)->patchJson("/api/v1/departments/{$this->compta->id}", ['name' => 'Comptabilité'])->assertOk();
         $this->assertSame(0, AuditLog::where('event', AuditEvent::DepartmentUpdated)->count());
@@ -226,7 +226,7 @@ class DepartmentManagementTest extends TestCase
 
     public function test_d4_an_eligible_account_is_designated_and_the_change_is_journaled(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
         $manager = $this->makeUser(RoleName::DepartmentManager, ['department_id' => $this->compta->id, 'name' => 'Awa Koné']);
 
         $this->actingAs($admin)->patchJson("/api/v1/departments/{$this->compta->id}", ['manager_id' => $manager->id])
@@ -247,7 +247,7 @@ class DepartmentManagementTest extends TestCase
 
     public function test_d4_ineligible_accounts_are_refused(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
         $cases = [
             'rôle « Responsable de Département »' => $this->makeUser(RoleName::Collaborator, ['department_id' => $this->compta->id]),
             'pas rattaché à ce département' => $this->makeUser(RoleName::DepartmentManager, ['department_id' => $this->fiscal->id]),
@@ -275,7 +275,7 @@ class DepartmentManagementTest extends TestCase
         // État anormal (antérieur aux règles D4) : responsable d'un département auquel il n'est plus rattaché.
         $this->fiscal->forceFill(['manager_id' => $manager->id])->save();
 
-        $this->actingAs($this->makeUser(RoleName::SuperAdmin))
+        $this->actingAs($this->makeUser(RoleName::CompanyAdmin))
             ->patchJson("/api/v1/departments/{$this->compta->id}", ['manager_id' => $manager->id])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['manager_id' => 'déjà responsable d\'un autre département']);
@@ -283,7 +283,7 @@ class DepartmentManagementTest extends TestCase
 
     public function test_d4_designation_is_removed_when_the_manager_is_deactivated(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
         $manager = $this->makeUser(RoleName::DepartmentManager, ['department_id' => $this->compta->id]);
         $this->compta->forceFill(['manager_id' => $manager->id])->save();
 
@@ -299,7 +299,7 @@ class DepartmentManagementTest extends TestCase
 
     public function test_d4_designation_is_removed_when_the_manager_changes_role_or_department(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
         $first = $this->makeUser(RoleName::DepartmentManager, ['department_id' => $this->compta->id]);
         $second = $this->makeUser(RoleName::DepartmentManager, ['department_id' => $this->fiscal->id]);
         $this->compta->forceFill(['manager_id' => $first->id])->save();
@@ -320,7 +320,7 @@ class DepartmentManagementTest extends TestCase
         $manager = $this->makeUser(RoleName::DepartmentManager, ['department_id' => $this->compta->id]);
         $this->compta->forceFill(['manager_id' => $manager->id])->save();
 
-        $this->actingAs($this->makeUser(RoleName::SuperAdmin))
+        $this->actingAs($this->makeUser(RoleName::CompanyAdmin))
             ->patchJson("/api/v1/admin/users/{$manager->id}", ['name' => 'Nouveau nom', 'role' => 'resp_dept', 'department_id' => $this->compta->id])
             ->assertOk();
 
@@ -332,7 +332,7 @@ class DepartmentManagementTest extends TestCase
 
     public function test_d6_a_department_with_active_accounts_cannot_be_deactivated(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
         $this->makeUser(RoleName::Collaborator, ['department_id' => $this->compta->id]);
 
         $this->actingAs($admin)->postJson("/api/v1/departments/{$this->compta->id}/deactivate")
@@ -351,7 +351,7 @@ class DepartmentManagementTest extends TestCase
 
     public function test_d6_deactivation_and_reactivation_are_journaled_once(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
         $this->makeUser(RoleName::Collaborator, ['department_id' => $this->compta->id, 'is_active' => false]);
 
         $this->actingAs($admin)->postJson("/api/v1/departments/{$this->compta->id}/deactivate")
@@ -373,14 +373,14 @@ class DepartmentManagementTest extends TestCase
     {
         $this->compta->forceFill(['is_active' => false])->save();
 
-        $this->actingAs($this->makeUser(RoleName::SuperAdmin))->postJson('/api/v1/admin/users', [
+        $this->actingAs($this->makeUser(RoleName::CompanyAdmin))->postJson('/api/v1/admin/users', [
             'name' => 'Nouvelle personne', 'email' => 'nouvelle@ged.test', 'role' => 'collaborateur', 'department_id' => $this->compta->id,
         ])->assertUnprocessable()->assertJsonValidationErrors('department_id');
     }
 
     public function test_no_route_deletes_a_department(): void
     {
-        $this->actingAs($this->makeUser(RoleName::SuperAdmin))->deleteJson("/api/v1/departments/{$this->compta->id}")
+        $this->actingAs($this->makeUser(RoleName::CompanyAdmin))->deleteJson("/api/v1/departments/{$this->compta->id}")
             ->assertStatus(405)
             ->assertJsonPath('code', 'METHOD_NOT_ALLOWED');
 

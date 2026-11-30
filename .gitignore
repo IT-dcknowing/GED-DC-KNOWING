@@ -33,3 +33,6 @@ _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# Sauvegardes locales de la base (données et empreintes de mots de passe)
+/storage/backups/

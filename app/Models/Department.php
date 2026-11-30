@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToCompany;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -12,9 +13,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * Département du cabinet (RG-01). Jamais supprimé par l'application : on le désactive (décision D6).
  */
-#[Fillable(['code', 'name', 'manager_id', 'is_active'])]
+#[Fillable(['code', 'name', 'manager_id', 'company_id', 'is_active'])]
 class Department extends Model
 {
+    use BelongsToCompany;
+
     protected function casts(): array
     {
         return [

@@ -27,11 +27,22 @@ trait InteractsWithAuth
 
     protected function makeUser(RoleName $role = RoleName::Collaborator, array $attributes = [], string $password = self::PASSWORD): User
     {
+        // Étape A : un compte appartient à la compagnie DC-KNOWING (créée par la migration), sauf le
+        // Super Administrateur, compte de la plateforme sans compagnie.
+        if (! array_key_exists('company_id', $attributes)) {
+            $attributes['company_id'] = $role === RoleName::SuperAdmin ? null : $this->defaultCompanyId();
+        }
+
         $user = User::factory()->create($attributes + ['password' => $password]);
         $user->assignRole($role->value);
         app(PasswordService::class)->recordCurrent($user);
 
         return $user->fresh();
+    }
+
+    protected function defaultCompanyId(): int
+    {
+        return (int) \App\Models\Company::query()->where('code', 'DCK')->value('id');
     }
 
     protected function attemptLogin(string $email, string $password = self::PASSWORD): TestResponse

@@ -14,12 +14,12 @@ class RolesAndAdminCommandTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_seeder_creates_the_seven_roles_and_is_idempotent(): void
+    public function test_seeder_creates_the_eight_roles_and_is_idempotent(): void
     {
         $this->seed(RolesAndPermissionsSeeder::class);
         $this->seed(RolesAndPermissionsSeeder::class);
 
-        $this->assertSame(7, Role::count());
+        $this->assertSame(8, Role::count());
         $this->assertCount(
             count(PermissionName::cases()),
             Role::findByName(RoleName::SuperAdmin->value, 'web')->permissions,

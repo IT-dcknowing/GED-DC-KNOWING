@@ -30,12 +30,22 @@ class UserController extends Controller
     {
         $filters = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
-            'role' => ['nullable', Rule::enum(RoleName::class)],
+            'role' => ['nullable', Rule::exists('roles', 'name')->where('guard_name', 'web')],
             'status' => ['nullable', Rule::in(['active', 'inactive'])],
+            'company_id' => ['nullable', 'integer'],
         ]);
 
+        $actor = $request->user();
+
         $users = User::query()
-            ->with(['department', 'roles', 'creator:id,name'])
+            ->with(['department', 'company', 'roles', 'creator:id,name'])
+            // Étape A : un administrateur de compagnie ne voit que les comptes de sa compagnie ;
+            // le Super Administrateur voit tous les comptes, avec un filtre facultatif par compagnie.
+            ->when(
+                ! $actor->isPlatformAccount(),
+                fn ($q) => $q->where('company_id', $actor->company_id),
+                fn ($q) => $q->when($filters['company_id'] ?? null, fn ($q, $id) => $q->where('company_id', $id)),
+            )
             ->when($filters['search'] ?? null, function ($q, $search) {
                 // « % » et « _ » saisis sont cherchés tels quels (échappement « ! », valable sous MySQL et SQLite).
                 $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search).'%';
@@ -65,7 +75,10 @@ class UserController extends Controller
 
     public function store(StoreUserRequest $request): JsonResponse
     {
-        [$user, $temporary] = $this->admin->create($request->validated(), $request->user());
+        [$user, $temporary] = $this->admin->create(
+            [...$request->validated(), 'company_id' => $request->targetCompanyId()],
+            $request->user(),
+        );
 
         return (new AdminUserResource($user))
             ->additional([
@@ -106,5 +119,19 @@ class UserController extends Controller
         $this->admin->unlock($user, $request->user());
 
         return response()->json(['message' => 'Le compte a été déverrouillé.']);
+    }
+
+    /**
+     * Étape B (M4) : le compte principal transmet son statut, après confirmation de son mot de passe.
+     */
+    public function transferPrimary(Request $request, User $user): AdminUserResource
+    {
+        $data = $request->validate(
+            ['current_password' => ['required', 'string']],
+            ['current_password.required' => 'Saisissez votre mot de passe pour confirmer.'],
+        );
+
+        return (new AdminUserResource($this->admin->transferPrimary($request->user(), $user, $data['current_password'])))
+            ->additional(['message' => 'Le statut de compte principal a été transmis.']);
     }
 }

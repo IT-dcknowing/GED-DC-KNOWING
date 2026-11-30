@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Clients;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 /**
  * Modification d'un client (lot 2.1). Le code n'est jamais modifiable (C4) ;
@@ -51,7 +52,7 @@ class UpdateClientRequest extends FormRequest
             'contact_name' => ['sometimes', 'nullable', 'string', 'max:120'],
             'started_on' => ['sometimes', 'nullable', 'date'],
             'department_ids' => ['sometimes', 'required', 'array', 'min:1'],
-            'department_ids.*' => ['integer', 'distinct', 'exists:departments,id'],
+            'department_ids.*' => ['integer', 'distinct', Rule::exists('departments', 'id')->where('company_id', $this->user()?->company_id)],
         ];
     }
 

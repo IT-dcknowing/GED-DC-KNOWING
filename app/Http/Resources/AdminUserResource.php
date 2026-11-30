@@ -27,19 +27,26 @@ class AdminUserResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        $role = $this->roleName();
 
         return [
             'id' => $this->id,
             'name' => $this->name,
             'email' => $this->email,
-            'role' => $role ? ['key' => $role->value, 'label' => $role->label()] : null,
+            'role' => $this->roleKey() ? ['key' => $this->roleKey(), 'label' => $this->roleLabel()] : null,
             'department' => $this->department ? [
                 'id' => $this->department->id,
                 'code' => $this->department->code,
                 'name' => $this->department->name,
             ] : null,
+            'company' => $this->company ? [
+                'id' => $this->company->id,
+                'code' => $this->company->code,
+                'name' => $this->company->name,
+            ] : null,
             'is_active' => (bool) $this->is_active,
+            'is_primary' => (bool) $this->is_primary,
+            // Étape D : habilitations supplémentaires (permissions données en plus du groupe).
+            'extra_permissions' => $this->getDirectPermissions()->pluck('name')->sort()->values(),
             'must_change_password' => (bool) $this->must_change_password,
             'locked_until' => $this->lockedUntil?->toIso8601String(),
             'last_login_at' => $this->last_login_at?->toIso8601String(),

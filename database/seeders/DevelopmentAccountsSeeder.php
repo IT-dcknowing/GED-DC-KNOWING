@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Enums\AuditEvent;
 use App\Enums\RoleName;
+use App\Models\Company;
 use App\Models\Department;
 use App\Models\User;
 use App\Services\Security\AuditLogger;
@@ -28,6 +29,7 @@ class DevelopmentAccountsSeeder extends Seeder
 
     private const ACCOUNTS = [
         RoleName::SuperAdmin->value => ['super.admin', false],
+        RoleName::CompanyAdmin->value => ['admin.compagnie', false],
         RoleName::Director->value => ['directeur', false],
         RoleName::GedManager->value => ['responsable.ged', false],
         RoleName::DepartmentManager->value => ['responsable.departement', true],
@@ -47,8 +49,11 @@ class DevelopmentAccountsSeeder extends Seeder
 
         $this->call(RolesAndPermissionsSeeder::class);
 
-        $department = Department::firstOrCreate(
-            ['code' => 'DEP-TEST'],
+        // Étape A : comptes rattachés à DC-KNOWING, sauf le Super Administrateur (compte de la plateforme).
+        $companyId = (int) Company::query()->where('code', 'DCK')->value('id');
+
+        $department = Department::withoutGlobalScopes()->firstOrCreate(
+            ['company_id' => $companyId, 'code' => 'DEP-TEST'],
             ['name' => 'Département de test', 'is_active' => true],
         );
 
@@ -64,12 +69,13 @@ class DevelopmentAccountsSeeder extends Seeder
 
             $temporary = $passwords->generateTemporary();
 
-            $user = DB::transaction(function () use ($role, $email, $temporary, $withDepartment, $department, $passwords) {
+            $user = DB::transaction(function () use ($role, $email, $temporary, $withDepartment, $department, $passwords, $companyId) {
                 $user = User::create([
                     'name' => 'Test · '.$role->label(),
                     'email' => $email,
                     'password' => $temporary,
                     'department_id' => $withDepartment ? $department->id : null,
+                    'company_id' => $role === RoleName::SuperAdmin ? null : $companyId,
                     'is_active' => true,
                 ]);
                 $user->forceFill(['must_change_password' => true, 'password_changed_at' => now()])->save();

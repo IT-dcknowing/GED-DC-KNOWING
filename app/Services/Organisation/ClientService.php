@@ -4,6 +4,8 @@ namespace App\Services\Organisation;
 
 use App\Enums\AuditEvent;
 use App\Models\Client;
+use App\Models\Company;
+use App\Models\Scopes\CompanyScope;
 use App\Models\User;
 use App\Services\Security\AuditLogger;
 use Illuminate\Support\Facades\DB;
@@ -12,12 +14,16 @@ use Illuminate\Support\Str;
 /**
  * Gestion des clients (lot 2.1).
  *
- * C2 : le code est généré par le serveur, au format CLI-0001, à partir de
- * l'identifiant technique. C4 : il n'est jamais modifié, même après radiation.
+ * C2 : le code est généré par le serveur, au format CLI-0001, avec une numérotation propre à chaque
+ * compagnie (étape A). C4 : il n'est jamais modifié, même après radiation.
  */
 class ClientService
 {
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly FolderService $folders,
+        private readonly ExerciseService $exercises,
+    ) {}
 
     /**
      * @param  array<string, mixed>  $data
@@ -25,23 +31,32 @@ class ClientService
     public function create(array $data, User $actor): Client
     {
         $client = DB::transaction(function () use ($data, $actor) {
-            // Code provisoire unique, remplacé par le code définitif dès que l'identifiant existe.
+            $companyId = (int) $actor->company_id;
+
+            // Numérotation propre à chaque compagnie (étape A) : le verrou sur la compagnie
+            // empêche deux créations simultanées d'obtenir le même code.
+            Company::query()->whereKey($companyId)->lockForUpdate()->firstOrFail();
+
             $client = Client::create([
                 ...$this->attributes($data),
-                'code' => 'TMP-'.Str::upper(Str::random(8)),
+                'company_id' => $companyId,
+                'code' => $this->nextCode($companyId),
                 'is_active' => true,
             ]);
-            $client->forceFill([
-                'code' => 'CLI-'.str_pad((string) $client->id, 4, '0', STR_PAD_LEFT),
-                'created_by' => $actor->id,
-            ])->save();
+            $client->forceFill(['created_by' => $actor->id])->save();
 
             $client->departments()->sync($data['department_ids']);
+
+            $folder = $this->folders->createForClient($client);
 
             $this->audit->log(AuditEvent::ClientCreated, true, details: [
                 'client' => $client->auditReference(),
                 'departments' => $client->departments()->orderBy('code')->pluck('code')->all(),
+                'folder' => $folder->path,
             ], actor: $actor);
+
+            // Q-10 : l'exercice de l'année en cours est ouvert avec le client.
+            $this->exercises->open($client, (int) now()->year, $actor);
 
             return $client;
         });
@@ -85,6 +100,20 @@ class ClientService
         }
 
         return $client->load(['departments', 'creator:id,name']);
+    }
+
+    /**
+     * Prochain code client de la compagnie : CLI-0001, CLI-0002… (C2, étape A).
+     */
+    private function nextCode(int $companyId): string
+    {
+        $last = Client::withoutGlobalScope(CompanyScope::class)
+            ->where('company_id', $companyId)
+            ->pluck('code')
+            ->map(fn (string $code) => preg_match('/^CLI-(\d+)$/', $code, $m) ? (int) $m[1] : 0)
+            ->max() ?? 0;
+
+        return 'CLI-'.str_pad((string) ($last + 1), 4, '0', STR_PAD_LEFT);
     }
 
     /**

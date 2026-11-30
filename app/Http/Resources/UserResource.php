@@ -18,19 +18,27 @@ class UserResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        $role = $this->roleName();
 
         return [
             'id' => $this->id,
             'name' => $this->name,
             'email' => $this->email,
-            'role' => $role ? ['key' => $role->value, 'label' => $role->label()] : null,
+            'role' => $this->roleKey() ? ['key' => $this->roleKey(), 'label' => $this->roleLabel()] : null,
             'permissions' => $this->getAllPermissions()->pluck('name')->sort()->values(),
             'department' => $this->department ? [
                 'id' => $this->department->id,
                 'code' => $this->department->code,
                 'name' => $this->department->name,
             ] : null,
+            // Étape A : compagnie du compte, affichée dans l'en-tête ; null pour un compte de la plateforme.
+            'company' => $this->company ? [
+                'id' => $this->company->id,
+                'code' => $this->company->code,
+                'name' => $this->company->name,
+                // Étape C : logo affiché dans l'espace de la compagnie ; null sans logo.
+                'logo_url' => $this->company->ownLogoUrl(),
+            ] : null,
+            'is_primary' => (bool) $this->is_primary,
             'must_change_password' => (bool) $this->must_change_password,
             'last_login_at' => $this->last_login_at?->toIso8601String(),
         ];

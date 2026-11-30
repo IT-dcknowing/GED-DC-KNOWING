@@ -31,7 +31,7 @@ class ApiErrorFormatTest extends TestCase
 
     public function test_unknown_resource_identifier_returns_a_clean_french_404(): void
     {
-        $this->actingAs($this->makeUser(RoleName::SuperAdmin))
+        $this->actingAs($this->makeUser(RoleName::CompanyAdmin))
             ->getJson('/api/v1/admin/users/999999')
             ->assertNotFound()
             ->assertJsonPath('code', 'NOT_FOUND')

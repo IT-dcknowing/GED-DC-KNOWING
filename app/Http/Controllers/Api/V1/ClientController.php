@@ -79,7 +79,7 @@ class ClientController extends Controller
         $client = $this->clients->create($request->validated(), $request->user());
 
         return (new ClientResource($client))
-            ->additional(['message' => 'Client créé. Son code est définitif et son dossier documentaire sera généré avec le module Documents.'])
+            ->additional(['message' => 'Client créé. Son code est définitif et son dossier documentaire a été généré.'])
             ->response()
             ->setStatusCode(201);
     }

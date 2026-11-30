@@ -23,10 +23,20 @@ class AuditLogController extends Controller
             'email' => ['nullable', 'string', 'max:255'],
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date', 'after_or_equal:from'],
+            'company_id' => ['nullable', 'integer'],
         ]);
+
+        $user = $request->user();
 
         $logs = AuditLog::query()
             ->with(['user:id,name', 'actor:id,name'])
+            // Étape A : un compte de compagnie ne lit que le journal de sa compagnie ; le Super
+            // Administrateur lit tout le journal, avec un filtre facultatif par compagnie.
+            ->when(
+                ! $user->isPlatformAccount(),
+                fn ($q) => $q->where('company_id', $user->company_id),
+                fn ($q) => $q->when($filters['company_id'] ?? null, fn ($q, $id) => $q->where('company_id', $id)),
+            )
             ->when($filters['event'] ?? null, fn ($q, $event) => $q->where('event', $event))
             ->when($filters['result'] ?? null, fn ($q, $result) => $q->where('result', $result))
             ->when($filters['email'] ?? null, fn ($q, $email) => $q->where('email', 'like', '%'.mb_strtolower($email).'%'))

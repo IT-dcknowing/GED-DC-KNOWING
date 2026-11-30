@@ -59,7 +59,7 @@ class SessionTest extends TestCase
 
     public function test_e3_deactivating_an_account_closes_its_sessions_and_blocks_it_immediately(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
         $user = $this->makeUser();
         $this->insertSession($user, 'session-1');
         $this->insertSession($user, 'session-2');
@@ -78,7 +78,7 @@ class SessionTest extends TestCase
 
     public function test_e3_changing_the_role_closes_the_sessions(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
         $user = $this->makeUser(RoleName::Collaborator);
         $this->insertSession($user, 'session-1');
 
@@ -92,7 +92,7 @@ class SessionTest extends TestCase
 
     public function test_e3_changing_other_fields_does_not_close_the_sessions(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
         $user = $this->makeUser();
         $this->insertSession($user, 'session-1');
 
@@ -103,7 +103,7 @@ class SessionTest extends TestCase
 
     public function test_e4_permissions_are_checked_on_every_request_and_follow_role_changes(): void
     {
-        $admin = $this->makeUser(RoleName::SuperAdmin);
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
         $manager = $this->makeUser(RoleName::GedManager);
 
         $this->actingAs($manager)->getJson('/api/v1/admin/audit-logs')->assertOk();

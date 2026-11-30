@@ -2,7 +2,10 @@
 
 namespace App\Providers;
 
+use App\Models\User;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
@@ -28,6 +31,17 @@ class AppServiceProvider extends ServiceProvider
         Password::defaults(fn () => Password::min(10)->max(64)->mixedCase()->numbers());
 
         $this->configureRateLimiting();
+
+        // Étape A : un compte de compagnie n'atteint jamais le compte d'une autre compagnie
+        // (réponse 404, comme si le compte n'existait pas). Le Super Administrateur atteint tous les comptes.
+        Route::bind('user', function (string $value) {
+            $actor = Auth::user();
+
+            return User::query()
+                ->whereKey($value)
+                ->when($actor !== null && $actor->company_id !== null, fn ($q) => $q->where('company_id', $actor->company_id))
+                ->firstOrFail();
+        });
     }
 
     /**

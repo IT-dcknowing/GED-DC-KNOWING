@@ -26,8 +26,12 @@ class AuditLogger
         ?string $email = null,
         array $details = [],
         ?User $actor = null,
+        ?int $companyId = null,
     ): AuditLog {
         return AuditLog::create([
+            // Compagnie de l'entrée (étape A) : indiquée, sinon celle de l'auteur, sinon celle du compte concerné.
+            // Vide pour les actions de niveau plateforme.
+            'company_id' => $companyId ?? $actor?->company_id ?? $user?->company_id,
             'occurred_at' => now(),
             'event' => $event,
             'result' => $success ? 'success' : 'failure',

@@ -68,6 +68,15 @@ class LoginService
             ]);
         }
 
+        // Étape A : les comptes d'une compagnie désactivée ne se connectent plus.
+        if ($user->belongsToInactiveCompany()) {
+            $this->audit->log(AuditEvent::LoginFailed, false, $user, $email, ['reason' => 'company_inactive']);
+
+            throw ValidationException::withMessages([
+                'email' => 'La compagnie de ce compte est désactivée. Contactez l\'administrateur de la plateforme.',
+            ]);
+        }
+
         $this->lockouts->clear($email);
         Auth::guard('web')->login($user);
         $user->forceFill(['last_login_at' => now()])->saveQuietly();

@@ -38,7 +38,7 @@ class DevelopmentAccountsSeederTest extends TestCase
 
         $this->seed(DevelopmentAccountsSeeder::class);
 
-        $this->assertSame(7, User::where('email', 'like', '%@ged.test')->count());
+        $this->assertSame(8, User::where('email', 'like', '%@ged.test')->count());
         $this->assertSame($hash, User::where('email', 'auditeur@ged.test')->value('password'));
     }
 

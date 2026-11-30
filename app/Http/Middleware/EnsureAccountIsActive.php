@@ -16,7 +16,9 @@ class EnsureAccountIsActive
     {
         $user = $request->user();
 
-        if ($user && ! $user->is_active) {
+        $companyDisabled = $user && $user->is_active && $user->belongsToInactiveCompany();
+
+        if ($user && (! $user->is_active || $companyDisabled)) {
             Auth::guard('web')->logout();
 
             if ($request->hasSession()) {
@@ -24,7 +26,10 @@ class EnsureAccountIsActive
                 $request->session()->regenerateToken();
             }
 
-            return response()->json([
+            return response()->json($companyDisabled ? [
+                'message' => 'La compagnie de votre compte a été désactivée. Contactez l\'administrateur de la plateforme.',
+                'code' => 'COMPANY_DISABLED',
+            ] : [
                 'message' => 'Votre compte a été désactivé. Contactez l\'administrateur de la GED.',
                 'code' => 'ACCOUNT_DISABLED',
             ], Response::HTTP_UNAUTHORIZED);

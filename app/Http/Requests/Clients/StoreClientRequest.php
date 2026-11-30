@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Clients;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 /**
  * Création d'un client (lot 2.1, décision C1).
@@ -14,7 +15,8 @@ class StoreClientRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        // Étape A : le droit est vérifié avant la validation (un compte de la plateforme reçoit un refus 403).
+        return (bool) $this->user()?->can('create', \App\Models\Client::class);
     }
 
     protected function prepareForValidation(): void
@@ -54,7 +56,7 @@ class StoreClientRequest extends FormRequest
             'contact_name' => ['nullable', 'string', 'max:120'],
             'started_on' => ['nullable', 'date'],
             'department_ids' => ['required', 'array', 'min:1'],
-            'department_ids.*' => ['integer', 'distinct', 'exists:departments,id'],
+            'department_ids.*' => ['integer', 'distinct', Rule::exists('departments', 'id')->where('company_id', $this->user()?->company_id)],
         ];
     }
 
