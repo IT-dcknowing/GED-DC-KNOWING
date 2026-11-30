@@ -8,11 +8,12 @@ use App\Http\Requests\Documents\StoreDocumentRequest;
 use App\Http\Resources\DocumentResource;
 use App\Models\Document;
 use App\Models\Folder;
-use App\Services\Documents\DocumentStorageService;
 use App\Services\Security\AuditLogger;
+use App\Services\Documents\DocumentStorageService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -22,14 +23,15 @@ class DocumentController extends Controller
     public function __construct(
         private readonly DocumentStorageService $service,
         private readonly AuditLogger $audit,
-    ) {}
+    ) {
+    }
 
     public function index(Request $request): AnonymousResourceCollection
     {
         $folderId = $request->integer('folder_id');
         $folder = Folder::findOrFail($folderId);
 
-        $this->authorize('view', $folder);
+        Gate::authorize('view', $folder);
 
         $documents = Document::query()
             ->where('folder_id', $folder->id)
@@ -44,7 +46,7 @@ class DocumentController extends Controller
     {
         $folder = Folder::findOrFail($request->integer('folder_id'));
 
-        $this->authorize('create', [Document::class, $folder]);
+        Gate::authorize('create', [Document::class, $folder]);
 
         $document = $this->service->store(
             folder: $folder,
@@ -63,9 +65,9 @@ class DocumentController extends Controller
     public function download(Request $request, Document $document): StreamedResponse
     {
         $document->loadMissing('folder');
-        $this->authorize('download', $document);
+        Gate::authorize('download', $document);
 
-        if (! Storage::disk($document->storage_disk)->exists($document->storage_path)) {
+        if (!Storage::disk($document->storage_disk)->exists($document->storage_path)) {
             abort(Response::HTTP_NOT_FOUND, 'Le fichier physique est introuvable.');
         }
 
@@ -83,7 +85,7 @@ class DocumentController extends Controller
     public function destroy(Request $request, Document $document): JsonResponse
     {
         $document->loadMissing('folder');
-        $this->authorize('delete', $document);
+        Gate::authorize('delete', $document);
 
         $this->service->delete($document, $request->user());
 
