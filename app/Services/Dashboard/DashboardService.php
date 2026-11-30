@@ -1,0 +1,231 @@
+<?php
+
+namespace App\Services\Dashboard;
+
+use App\Enums\PermissionName;
+use App\Models\AuditLog;
+use App\Models\Client;
+use App\Models\Company;
+use App\Models\Department;
+use App\Models\Exercise;
+use App\Models\User;
+use App\Services\Security\LoginLockoutService;
+use Spatie\Permission\Models\Role;
+
+/**
+ * Tableau de bord (étape E, maquette « vDashboard ») : indicateurs réels, limités au périmètre du compte.
+ *
+ * - Compte de compagnie : clients et exercices visibles (portée du groupe), répartition des clients
+ *   par département, activité récente (journal.view), alertes selon ses permissions.
+ * - Compte de la plateforme : compagnies, comptes et groupes, sans aucun contenu documentaire.
+ *
+ * Les indicateurs documentaires (documents, validations, rejets) valent null tant que le module
+ * Documents (lot 3.2) et les validations (lot 4) ne sont pas livrés : l'écran l'indique.
+ */
+class DashboardService
+{
+    private const ACTIVITY_SIZE = 7;
+
+    public function __construct(private readonly LoginLockoutService $lockouts) {}
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function forUser(User $user): array
+    {
+        return $user->isPlatformAccount() ? $this->platform($user) : $this->company($user);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function company(User $user): array
+    {
+        $clients = Client::query()->visibleTo($user);
+        $exercises = Exercise::query()->visibleTo($user);
+        $year = (int) now()->year;
+
+        $activeExercises = (clone $exercises)->where('statut', Exercise::STATUT_ACTIF)->count();
+        $closedExercises = (clone $exercises)->where('statut', Exercise::STATUT_CLOTURE)->count();
+        $activeClients = (clone $clients)->where('is_active', true)->count();
+
+        $kpis = [
+            $this->kpi('clients', 'Clients suivis', $activeClients, 'building', '/clients'),
+            $this->kpi('documents', 'Documents visibles', null, 'file-text', null, 'Avec le module Documents'),
+            $this->kpi('pending', 'En attente de validation', null, 'clock', null, 'Avec le circuit de validation'),
+            $this->kpi('rejected', 'Documents rejetés', null, 'circle-x', null, 'Avec le circuit de validation', 'red'),
+            $this->kpi('active_exercises', 'Exercices actifs', $activeExercises, 'layers', '/exercices', null, 'green'),
+            $this->kpi('closed_exercises', 'Exercices à archiver', $closedExercises, 'archive', '/exercices'),
+        ];
+
+        $departments = Department::query()
+            ->where('is_active', true)
+            ->withCount(['clients' => fn ($q) => $q->visibleTo($user)])
+            ->orderBy('name')
+            ->get()
+            ->map(fn (Department $d) => ['id' => $d->id, 'code' => $d->code, 'name' => $d->name, 'clients' => (int) $d->clients_count])
+            ->values()
+            ->all();
+
+        $alerts = [];
+
+        if ($user->can(PermissionName::ExercisesCreate->value)) {
+            $missing = (clone $clients)->where('is_active', true)
+                ->whereDoesntHave('exercises', fn ($q) => $q->where('annee', $year))
+                ->count();
+            if ($missing > 0) {
+                $alerts[] = $this->alert('gold', 'layers', "{$missing} client(s) actif(s) sans exercice {$year}.", '/exercices');
+            }
+        }
+
+        if ($closedExercises > 0 && $user->can(PermissionName::ArchivesPropose->value)) {
+            $alerts[] = $this->alert('gold', 'archive', "{$closedExercises} exercice(s) clôturé(s) éligible(s) à une proposition d'archivage.", '/exercices');
+        }
+
+        if ($user->can(PermissionName::UsersManage->value)) {
+            $alerts = [...$alerts, ...$this->accountAlerts(User::query()->where('company_id', $user->company_id))];
+        }
+
+        if ($user->roleScope() === 'nominatif') {
+            $alerts[] = $this->alert('gold', 'shield', 'Votre profil ne voit que les dossiers qui vous sont ouverts nominativement.', null);
+        }
+
+        return [
+            'scope' => 'company',
+            'kpis' => $kpis,
+            'departments' => $departments,
+            'activity' => $this->activity($user),
+            'alerts' => $alerts,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function platform(User $user): array
+    {
+        $companies = Company::query();
+        $activeCompanies = (clone $companies)->where('is_active', true)->count();
+        $inactiveCompanies = (clone $companies)->where('is_active', false)->count();
+        $accounts = User::query()->whereNotNull('company_id');
+
+        $kpis = [
+            $this->kpi('companies', 'Compagnies actives', $activeCompanies, 'building', '/administration/compagnies'),
+            $this->kpi('inactive_companies', 'Compagnies désactivées', $inactiveCompanies, 'circle-x', '/administration/compagnies', null, 'red'),
+            $this->kpi('accounts', 'Comptes actifs', (clone $accounts)->where('is_active', true)->count(), 'users', '/administration/utilisateurs'),
+            $this->kpi('locked_accounts', 'Comptes verrouillés', $this->lockedCount(clone $accounts), 'lock', '/administration/utilisateurs', null, 'red'),
+            $this->kpi('groups', "Groupes d'accès", Role::query()->where('guard_name', 'web')->count(), 'key', '/administration/utilisateurs', null, 'green'),
+            $this->kpi('administrators', 'Administrateurs de compagnie', User::role('admin_compagnie')->where('is_active', true)->count(), 'shield', '/administration/utilisateurs'),
+        ];
+
+        $alerts = [];
+
+        // Compagnie active sans administrateur actif : personne ne peut gérer ses comptes.
+        $orphans = Company::query()->where('is_active', true)
+            ->whereNotIn('id', User::role('admin_compagnie')->where('is_active', true)->whereNotNull('company_id')->select('company_id'))
+            ->orderBy('name')
+            ->pluck('name');
+        foreach ($orphans as $name) {
+            $alerts[] = $this->alert('red', 'user', "La compagnie {$name} n'a aucun administrateur actif.", '/administration/compagnies');
+        }
+
+        if ($inactiveCompanies > 0) {
+            $alerts[] = $this->alert('gold', 'building', "{$inactiveCompanies} compagnie(s) désactivée(s) : leurs comptes ne peuvent pas se connecter.", '/administration/compagnies');
+        }
+
+        $alerts = [...$alerts, ...$this->accountAlerts(User::query())];
+
+        // Répartition des comptes actifs par compagnie (à la place des départements).
+        $departments = Company::query()->where('is_active', true)->orderBy('name')->get()
+            ->map(fn (Company $c) => [
+                'id' => $c->id,
+                'code' => $c->code,
+                'name' => $c->name,
+                'clients' => User::query()->where('company_id', $c->id)->where('is_active', true)->count(),
+            ])->all();
+
+        return [
+            'scope' => 'platform',
+            'kpis' => $kpis,
+            'departments' => $departments,
+            'activity' => $this->activity($user),
+            'alerts' => $alerts,
+        ];
+    }
+
+    /**
+     * @param  \Illuminate\Database\Eloquent\Builder<User>  $users
+     * @return list<array<string, mixed>>
+     */
+    private function accountAlerts($users): array
+    {
+        $alerts = [];
+        $inactive = (clone $users)->where('is_active', false)->count();
+        $locked = $this->lockedCount(clone $users);
+
+        if ($locked > 0) {
+            $alerts[] = $this->alert('red', 'lock', "{$locked} compte(s) verrouillé(s) après des échecs de connexion.", '/administration/utilisateurs');
+        }
+        if ($inactive > 0) {
+            $alerts[] = $this->alert('gold', 'user', "{$inactive} compte(s) désactivé(s) : vérifiez les accès.", '/administration/utilisateurs');
+        }
+
+        return $alerts;
+    }
+
+    /**
+     * Comptes verrouillés : table login_lockouts, indexée par l'empreinte de l'adresse e-mail.
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder<User>  $users
+     */
+    private function lockedCount($users): int
+    {
+        return count($this->lockouts->lockedUntilMany($users->pluck('email')));
+    }
+
+    /**
+     * Dernières entrées du journal, pour un compte autorisé à le lire (journal.view).
+     *
+     * @return list<array<string, mixed>>|null
+     */
+    private function activity(User $user): ?array
+    {
+        if (! $user->can(PermissionName::JournalView->value)) {
+            return null;
+        }
+
+        return AuditLog::query()
+            ->with(['user:id,name', 'actor:id,name'])
+            ->when(! $user->isPlatformAccount(), fn ($q) => $q->where('company_id', $user->company_id))
+            ->orderByDesc('occurred_at')
+            ->orderByDesc('id')
+            ->limit(self::ACTIVITY_SIZE)
+            ->get()
+            ->map(fn (AuditLog $log) => [
+                'id' => $log->id,
+                'occurred_at' => $log->occurred_at->toIso8601String(),
+                'event' => $log->event->value,
+                'label' => $log->event->label(),
+                'success' => $log->result === 'success',
+                'who' => $log->actor?->name ?? $log->user?->name ?? $log->email ?? 'Système',
+                'target' => $log->actor && $log->user && $log->actor->id !== $log->user->id ? $log->user->name : null,
+            ])
+            ->all();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function kpi(string $key, string $label, ?int $value, string $icon, ?string $link, ?string $hint = null, ?string $tone = null): array
+    {
+        return compact('key', 'label', 'value', 'icon', 'link', 'hint', 'tone');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function alert(string $tone, string $icon, string $message, ?string $link): array
+    {
+        return compact('tone', 'icon', 'message', 'link');
+    }
+}

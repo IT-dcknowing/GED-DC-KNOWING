@@ -1,12 +1,23 @@
 <?php
 
+use App\Http\Controllers\Api\V1\Admin\AccessGrantController;
 use App\Http\Controllers\Api\V1\Admin\AuditLogController;
 use App\Http\Controllers\Api\V1\Admin\ReferenceController;
+use App\Http\Controllers\Api\V1\Admin\RoleController;
 use App\Http\Controllers\Api\V1\Admin\UserController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\ClientController;
+use App\Http\Controllers\Api\V1\CompanyController;
+use App\Http\Controllers\Api\V1\CompanyLogoController;
+use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\DepartmentController;
+use App\Http\Controllers\Api\V1\DocumentController;
+use App\Http\Controllers\Api\V1\DocumentTypeController;
+use App\Http\Controllers\Api\V1\ExerciseController;
+use App\Http\Controllers\Api\V1\ExplorerController;
+use App\Http\Controllers\Api\V1\FolderController;
 use App\Http\Controllers\Api\V1\HealthController;
+use App\Http\Controllers\Api\V1\DelegationController;
 use App\Http\Controllers\Api\V1\PasswordController;
 use App\Http\Controllers\Api\V1\PasswordResetController;
 use Illuminate\Support\Facades\Route;
@@ -60,6 +71,79 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::patch('/clients/{client}', [ClientController::class, 'update'])->name('clients.update');
         });
 
+        /*
+        | Exercices annuels (lot 2.3, décisions E1 à E4 et Q-10 du 27/11/2026).
+        | Un exercice par client et par année civile, avec son dossier et ses 7 rubriques.
+        | Création manuelle : exercises.create (+ Policy : département du client pour le
+        | Responsable de Département). Clôture et réouverture : exercises.close.
+        */
+        Route::get('/exercises', [ExerciseController::class, 'index'])->name('exercises.index');
+        Route::get('/clients/{client}/exercises', [ExerciseController::class, 'forClient'])->name('exercises.for-client');
+        Route::post('/clients/{client}/exercises', [ExerciseController::class, 'store'])
+            ->middleware('permission:exercises.create')
+            ->name('exercises.store');
+        Route::get('/exercises/{exercise}', [ExerciseController::class, 'show'])->name('exercises.show');
+        Route::middleware('permission:exercises.close')->group(function () {
+            Route::post('/exercises/{exercise}/cloture', [ExerciseController::class, 'close'])->name('exercises.close');
+            Route::post('/exercises/{exercise}/reouverture', [ExerciseController::class, 'reopen'])->name('exercises.reopen');
+        });
+
+        /*
+        | Types documentaires (lot 3.1). Référentiels et règle de nommage.
+        | Écriture réservée à settings.documentary (Responsable GED).
+        | Le calcul de nom est un aperçu : jamais stocké (INC-01).
+        */
+        Route::get('/document-types', [DocumentTypeController::class, 'index'])->name('document-types.index');
+        Route::get('/document-types/{documentType}', [DocumentTypeController::class, 'show'])->name('document-types.show');
+        Route::middleware('permission:settings.documentary')->group(function () {
+            Route::post('/document-types', [DocumentTypeController::class, 'store'])->name('document-types.store');
+            Route::patch('/document-types/{documentType}', [DocumentTypeController::class, 'update'])->name('document-types.update');
+        });
+        Route::post('/document-types/compute-name', [DocumentTypeController::class, 'computeName'])->name('document-types.compute-name');
+
+        /*
+        | Explorateur documentaire (maquette du module documents, décisions X1 à X7) :
+        | Espace Clients et Espace Cabinet, dépôt guidé, visionneuse.
+        | Les droits sont contrôlés par FolderPolicy et DocumentPolicy.
+        */
+        Route::prefix('explorer')->name('explorer.')->group(function () {
+            Route::get('/clients', [ExplorerController::class, 'clients'])->name('clients');
+            Route::get('/tree', [ExplorerController::class, 'tree'])->name('tree');
+            Route::get('/types', [ExplorerController::class, 'types'])->name('types');
+            Route::get('/documents', [ExplorerController::class, 'documents'])->name('documents');
+            Route::get('/trash', [ExplorerController::class, 'trash'])->name('trash');
+        });
+
+        Route::post('/documents', [DocumentController::class, 'store'])->name('documents.store');
+        Route::get('/documents/{document}', [DocumentController::class, 'show'])->name('documents.show');
+        Route::get('/documents/{document}/preview', [DocumentController::class, 'preview'])->name('documents.preview');
+        Route::get('/documents/{document}/download', [DocumentController::class, 'download'])->name('documents.download');
+        Route::post('/documents/{document}/move', [DocumentController::class, 'move'])->name('documents.move');
+        // Lot 3.3 : historique des versions, nouvelle version (documents.edit), téléchargement d'une version.
+        Route::get('/documents/{document}/versions', [DocumentController::class, 'versions'])->name('documents.versions');
+        Route::post('/documents/{document}/versions', [DocumentController::class, 'addVersion'])->name('documents.versions.store');
+        Route::get('/documents/{document}/versions/{version}/download', [DocumentController::class, 'downloadVersion'])->whereNumber('version')->name('documents.versions.download');
+        // Lot 3.6 : suppression logique et restauration depuis la corbeille (documents.delete).
+        Route::delete('/documents/{document}', [DocumentController::class, 'destroy'])->name('documents.destroy');
+        Route::post('/documents/{id}/restore', [DocumentController::class, 'restore'])->whereNumber('id')->name('documents.restore');
+
+        /*
+        | Arborescence. Consultation filtrée par FolderPolicy ; dossiers ajoutés avec folders.create
+        | (4 niveaux sous le dossier client, 3 dans l'Espace Cabinet).
+        */
+        Route::get('/folders', [FolderController::class, 'index'])->name('folders.index');
+        Route::get('/folders/{folder}', [FolderController::class, 'show'])->name('folders.show');
+        Route::middleware('permission:folders.create')->group(function () {
+            Route::post('/folders', [FolderController::class, 'store'])->name('folders.store');
+            Route::patch('/folders/{folder}', [FolderController::class, 'update'])->name('folders.update');
+            Route::post('/folders/{folder}/move', [FolderController::class, 'move'])->name('folders.move');
+            Route::delete('/folders/{folder}', [FolderController::class, 'destroy'])->name('folders.destroy');
+        });
+
+        /*
+        | Groupes d'utilisateurs et rôles (référence).
+        | Super administrateur uniquement.
+        */
         Route::prefix('admin')->name('admin.')->group(function () {
             Route::middleware('permission:users.manage')->group(function () {
                 Route::get('/users', [UserController::class, 'index'])->name('users.index');
@@ -70,13 +154,87 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 Route::post('/users/{user}/activate', [UserController::class, 'activate'])->name('users.activate');
                 Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword'])->name('users.reset-password');
                 Route::post('/users/{user}/unlock', [UserController::class, 'unlock'])->name('users.unlock');
-                Route::get('/roles', [ReferenceController::class, 'roles'])->name('roles');
+                // Étape B (M4) : transmission du statut de compte principal, par le compte principal lui-même.
+                Route::post('/users/{user}/transfer-primary', [UserController::class, 'transferPrimary'])->name('users.transfer-primary');
+                // Étape D (M3) : groupes d'utilisateurs, membres et règles de connexion.
+                Route::get('/roles', [RoleController::class, 'index'])->name('roles');
+                Route::get('/roles/{role}/members', [RoleController::class, 'members'])->name('roles.members');
+                Route::get('/login-rules', [RoleController::class, 'loginRules'])->name('login-rules');
                 Route::get('/departments', [ReferenceController::class, 'departments'])->name('departments');
+            });
+
+            Route::middleware('permission:roles.manage')->group(function () {
+                Route::post('/roles', [RoleController::class, 'store'])->name('roles.store');
+                Route::patch('/roles/{role}', [RoleController::class, 'update'])->name('roles.update');
+            });
+
+            Route::put('/users/{user}/permissions', [RoleController::class, 'updateUserPermissions'])
+                ->middleware('permission:habilitations.manage')
+                ->name('users.permissions');
+
+            Route::middleware('permission:access-grants.manage')->group(function () {
+                Route::get('/access-grants', [AccessGrantController::class, 'index'])->name('access-grants.index');
+                Route::post('/access-grants', [AccessGrantController::class, 'store'])->name('access-grants.store');
+                Route::delete('/access-grants/{grant}', [AccessGrantController::class, 'destroy'])->name('access-grants.destroy');
             });
 
             Route::get('/audit-logs', [AuditLogController::class, 'index'])
                 ->middleware('permission:journal.view')
                 ->name('audit-logs.index');
         });
+
+        /*
+        | Compagnies (étape A, M1) : réservé au Super Administrateur de la plateforme.
+        | Création avec arborescence et référentiels, modification (code définitif),
+        | désactivation et réactivation, création des Administrateurs de compagnie.
+        */
+        Route::middleware('permission:companies.manage')->group(function () {
+            Route::get('/companies', [CompanyController::class, 'index'])->name('companies.index');
+            Route::post('/companies', [CompanyController::class, 'store'])->name('companies.store');
+            Route::get('/companies/{company}', [CompanyController::class, 'show'])->name('companies.show');
+            Route::patch('/companies/{company}', [CompanyController::class, 'update'])->name('companies.update');
+            Route::post('/companies/{company}/deactivate', [CompanyController::class, 'deactivate'])->name('companies.deactivate');
+            Route::post('/companies/{company}/activate', [CompanyController::class, 'activate'])->name('companies.activate');
+            Route::post('/companies/{company}/administrators', [CompanyController::class, 'storeAdministrator'])->name('companies.administrators.store');
+            Route::get('/companies/{company}/logo', [CompanyLogoController::class, 'show'])->name('companies.logo.show');
+            Route::post('/companies/{company}/logo', [CompanyLogoController::class, 'update'])->name('companies.logo.update');
+            Route::delete('/companies/{company}/logo', [CompanyLogoController::class, 'destroy'])->name('companies.logo.destroy');
+        });
+
+        /*
+        | Logo de « ma compagnie » (étape C, M9) : affiché pour tout compte de la compagnie,
+        | importé, remplacé ou retiré par l'Administrateur de compagnie (settings.manage).
+        */
+        Route::get('/company/logo', [CompanyLogoController::class, 'showOwn'])->name('company.logo.show');
+        Route::middleware('permission:settings.manage')->group(function () {
+            Route::post('/company/logo', [CompanyLogoController::class, 'updateOwn'])->name('company.logo.update');
+            Route::delete('/company/logo', [CompanyLogoController::class, 'destroyOwn'])->name('company.logo.destroy');
+        });
+
+        /*
+        | Délégations entre utilisateurs (section 6 cahier des charges).
+        | - Création de délégation : permission delegation.create
+        | - Voir ses délégations : authentification uniquement
+        | - Exécuter/annuler selon rôle
+        */
+        Route::middleware('auth:sanctum')->group(function () {
+            Route::post('/delegations', [DelegationController::class, 'store'])
+                ->name('delegations.store');
+
+            Route::get('/delegations/my-pending', [DelegationController::class, 'myPending'])
+                ->name('delegations.my-pending');
+
+            Route::post('/delegations/{id}/execute', [DelegationController::class, 'execute'])
+                ->middleware('permission:delegation.execute')
+                ->name('delegations.execute');
+            Route::post('/delegations/{id}/cancel', [DelegationController::class, 'cancel'])
+                ->middleware('permission:delegation.cancel')
+                ->name('delegations.cancel');
+        });
+
+        /*
+        | Tableau de bord (étape E) : indicateurs du périmètre du compte, activité, alertes.
+        */
+        Route::get('/dashboard', [DashboardController::class, 'show'])->name('dashboard.show');
     });
 });
