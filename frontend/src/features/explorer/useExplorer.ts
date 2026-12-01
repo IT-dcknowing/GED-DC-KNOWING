@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import {
     addVersion,
@@ -63,6 +63,8 @@ export function useSearchDocuments(space: Space, clientId: number | null, q: str
         queryKey: KEYS.documents({ space, clientId, q }),
         queryFn: () => listDocuments({ space, client_id: clientId, q }),
         enabled: q.trim().length >= 2,
+        // Les résultats précédents restent affichés pendant le chargement des suivants.
+        placeholderData: keepPreviousData,
     });
 }
 
@@ -91,7 +93,11 @@ export function useMoveDocument() {
 export function useUpdateMetadata() {
     const invalidate = useInvalidate();
 
-    return useMutation({ mutationFn: ({ id, payload }: { id: number; payload: MetadataPayload }) => updateDocumentMetadata(id, payload), onSuccess: invalidate });
+    return useMutation({
+        mutationFn: ({ id, payload, fromSuggestions }: { id: number; payload: MetadataPayload; fromSuggestions?: boolean }) =>
+            fromSuggestions ? updateDocumentMetadata(id, payload, true) : updateDocumentMetadata(id, payload),
+        onSuccess: invalidate,
+    });
 }
 
 export function useFolderMutations() {

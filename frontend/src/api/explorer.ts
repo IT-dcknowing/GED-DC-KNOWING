@@ -66,7 +66,20 @@ export type ExplorerDocument = {
     depositor: string | null;
     deposited_at: string | null;
     versions_count: number;
-    file: { extension: string; mime_type: string; size_bytes: number; original_name: string; scan_status: string; previewable: boolean } | null;
+    file: {
+        extension: string;
+        mime_type: string;
+        size_bytes: number;
+        original_name: string;
+        scan_status: string;
+        previewable: boolean;
+        /** Fichier Office affiché grâce à son aperçu PDF (étape 3, T2). */
+        preview_converted?: boolean;
+        /** en_attente, indexe, sans_texte, ocr_indisponible, conversion_indisponible, trop_volumineux, erreur. */
+        text_status?: string;
+    } | null;
+    /** Valeurs détectées dans le texte (étape 3, T4), différentes de la fiche ; appliquées sur acceptation. */
+    suggestions?: { document_date?: string; tiers?: string; amount?: number } | null;
     /** Corbeille (lot 3.6). */
     deleted_at?: string | null;
     deleted_by?: string | null;
@@ -172,13 +185,15 @@ export async function addVersion(id: number, file: File, note: string): Promise<
 /** Métadonnées modifiables (INC-07) : le nom est recalculé par le serveur. */
 export type MetadataPayload = { document_date: string; tiers: string; label: string; amount: string };
 
-export async function updateDocumentMetadata(id: number, payload: MetadataPayload): Promise<ExplorerDocument> {
+/** fromSuggestions : valeurs détectées acceptées par l'utilisateur (journalisé à part, T4). */
+export async function updateDocumentMetadata(id: number, payload: MetadataPayload, fromSuggestions = false): Promise<ExplorerDocument> {
     const amount = payload.amount.replace(/\D/g, '');
     const { data } = await api.patch<{ data: ExplorerDocument }>(`/documents/${id}`, {
         document_date: payload.document_date,
         tiers: payload.tiers.trim() || null,
         label: payload.label.trim(),
         amount: amount ? Number(amount) : null,
+        from_suggestions: fromSuggestions || undefined,
     });
 
     return data.data;

@@ -16,6 +16,8 @@ export type SearchResults = {
         client: { id: number; code: string; name: string } | null;
         folder_id: number;
         folder_path: string | null;
+        /** Trouvé dans le contenu du fichier (index de mots chiffrés, étape 3). */
+        in_content?: boolean;
     }[];
     clients: { id: number; code: string; name: string; is_active: boolean }[];
     folders: { id: number; name: string; path: string; space: 'client' | 'cabinet'; client: { id: number; name: string } | null }[];

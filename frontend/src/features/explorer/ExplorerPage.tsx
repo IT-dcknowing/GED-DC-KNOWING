@@ -25,6 +25,7 @@ import { MetadataDialog } from '@/features/explorer/MetadataDialog';
 import { NewVersionDialog } from '@/features/explorer/VersionDialogs';
 import { ReviewDialog } from '@/features/validations/ReviewDialog';
 import { serverFieldErrors } from '@/lib/serverErrors';
+import { useDebouncedValue } from '@/lib/useDebouncedValue';
 
 const card = 'rounded-xl border border-line-soft bg-white shadow-[0_1px_2px_rgba(26,26,26,0.05),0_2px_8px_-4px_rgba(26,26,26,0.08)]';
 
@@ -103,7 +104,9 @@ export function ExplorerPage() {
         if (found) setSelected(found);
         setPendingDocument(null);
     }, [documents.data, pendingDocument]);
-    const search = useSearchDocuments(space, space === 'client' ? clientId : null, query);
+    // Recherche envoyée après une pause de saisie (300 ms), pas à chaque frappe.
+    const debouncedQuery = useDebouncedValue(query.trim(), 300);
+    const search = useSearchDocuments(space, space === 'client' ? clientId : null, debouncedQuery);
     const client = clients.find((c) => c.id === clientId);
     const mutations = useFolderMutations();
     const moveDoc = useMoveDocument();
@@ -600,6 +603,7 @@ export function ExplorerPage() {
                                     setEditing(selected);
                                 }}
                                 onDelete={() => { setTrashError(null); setToTrash(selected); }}
+                                onUpdated={setSelected}
                             />
                         )}
                     </div>

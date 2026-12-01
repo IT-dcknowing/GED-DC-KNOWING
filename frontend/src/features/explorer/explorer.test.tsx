@@ -398,3 +398,52 @@ describe('Explorateur : nouvelle rubrique de l\'Espace Cabinet (D1)', () => {
         expect(await screen.findByText('Rubrique créée')).toBeInTheDocument();
     }, 30000);
 });
+
+describe('Explorateur : traitements des documents (étape 3)', () => {
+    async function openSheet(doc: ExplorerDocument) {
+        const user = userEvent.setup();
+        vi.mocked(listDocuments).mockResolvedValue([doc]);
+        renderApp(PATH);
+        const tree = await screen.findByRole('tree', { name: 'Arborescence' }, LAZY);
+        await user.click(within(tree).getByRole('button', { name: '01 Achats' }));
+        await user.click(await screen.findByRole('button', { name: doc.name }));
+
+        return { user, sheet: screen.getByRole('complementary', { name: 'Fiche du document' }) };
+    }
+
+    it('propose les valeurs détectées et ne les applique qu\'après acceptation', async () => {
+        const doc: ExplorerDocument = {
+            ...DOC,
+            tiers: null,
+            amount: null,
+            file: { ...DOC.file!, text_status: 'indexe', scan_status: 'sain' },
+            suggestions: { tiers: 'Orange CI', amount: 1250000 },
+            can: { ...DOC.can, edit: true },
+        };
+        vi.mocked(updateDocumentMetadata).mockResolvedValue({ ...doc, tiers: 'Orange CI', amount: 1250000, suggestions: null });
+        const { user, sheet } = await openSheet(doc);
+
+        expect(within(sheet).getByText('Contenu indexé')).toBeInTheDocument();
+        expect(within(sheet).getByText('Analysé, aucun virus')).toBeInTheDocument();
+        const box = within(sheet).getByRole('region', { name: 'Valeurs détectées' });
+        expect(within(box).getByText('Orange CI')).toBeInTheDocument();
+        expect(within(box).getByText('1 250 000 FCFA')).toBeInTheDocument();
+        expect(updateDocumentMetadata).not.toHaveBeenCalled();
+
+        await user.click(within(box).getByRole('button', { name: 'Appliquer' }));
+
+        await waitFor(() =>
+            expect(updateDocumentMetadata).toHaveBeenCalledWith(11, { document_date: '2026-03-15', tiers: 'Orange CI', label: 'Abonnement fibre mars', amount: '1250000' }, true),
+        );
+        expect(await screen.findByText('Valeurs appliquées')).toBeInTheDocument();
+    }, 30000);
+
+    it('signale un fichier infecté et retire le téléchargement', async () => {
+        const doc: ExplorerDocument = { ...DOC, file: { ...DOC.file!, scan_status: 'infecte', previewable: false } };
+        const { sheet } = await openSheet(doc);
+
+        expect(within(sheet).getByRole('alert')).toHaveTextContent('Virus détecté.');
+        expect(within(sheet).getByText('Virus détecté : fichier bloqué')).toBeInTheDocument();
+        expect(within(sheet).queryByRole('link', { name: 'Télécharger' })).not.toBeInTheDocument();
+    }, 30000);
+});

@@ -88,6 +88,7 @@ export function GlobalSearch() {
                                         <span className="block truncate text-[13px] font-semibold text-ink">{d.label}</span>
                                         <span className="block truncate text-[11px] text-ink-3">
                                             {d.client?.name ?? 'Espace Cabinet'} · {d.status_label}
+                                            {d.in_content ? ' · trouvé dans le contenu' : ''}
                                         </span>
                                     </span>
                                 </button>
