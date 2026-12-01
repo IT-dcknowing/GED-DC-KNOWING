@@ -1,6 +1,7 @@
 import { ArrowRightLeft, ChevronRight, Folder, FolderPlus, Inbox, Pencil, Search, Trash2, Upload } from 'lucide-react';
 
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { useSearchParams } from 'react-router';
 
 import { apiErrorMessage } from '@/api/client';
 import { folderLabel, type ExplorerDocument, type ExplorerFolder, type Space } from '@/api/explorer';
@@ -18,8 +19,10 @@ import { FolderMenu, type FolderAction } from '@/features/explorer/FolderMenu';
 import { FolderTree } from '@/features/explorer/FolderTree';
 import { DeleteDocumentDialog, TrashDialog } from '@/features/explorer/TrashDialogs';
 import { ancestors, buildIndex, height } from '@/features/explorer/tree';
-import { useAddVersion, useExplorerClients, useFolderDocuments, useFolderMutations, useMoveDocument, useSearchDocuments, useTrashMutations, useTree } from '@/features/explorer/useExplorer';
+import { useAddVersion, useUpdateMetadata, useExplorerClients, useFolderDocuments, useFolderMutations, useMoveDocument, useSearchDocuments, useTrashMutations, useTree } from '@/features/explorer/useExplorer';
+import { MetadataDialog } from '@/features/explorer/MetadataDialog';
 import { NewVersionDialog } from '@/features/explorer/VersionDialogs';
+import { ReviewDialog } from '@/features/validations/ReviewDialog';
 import { serverFieldErrors } from '@/lib/serverErrors';
 
 const card = 'rounded-xl border border-line-soft bg-white shadow-[0_1px_2px_rgba(26,26,26,0.05),0_2px_8px_-4px_rgba(26,26,26,0.08)]';
@@ -41,9 +44,14 @@ export function ExplorerPage() {
     const clients = clientsQuery.data?.clients ?? [];
     const cabinetAvailable = clientsQuery.data?.cabinet ?? false;
 
-    const [space, setSpace] = useState<Space>('client');
-    const [clientId, setClientId] = useState<number | null>(null);
-    const [folderId, setFolderId] = useState<number | null>(null);
+    // Ouverture directe sur un client et un dossier (ex. « Ouvrir » depuis les Dossiers permanents).
+    const [searchParams] = useSearchParams();
+    const paramId = (key: string) => (Number(searchParams.get(key)) > 0 ? Number(searchParams.get(key)) : null);
+    const [space, setSpace] = useState<Space>(() => (searchParams.get('space') === 'cabinet' ? 'cabinet' : 'client'));
+    // Document demandé dans l'adresse (recherche globale) : sa fiche s'ouvre une fois la liste chargée.
+    const [pendingDocument, setPendingDocument] = useState<number | null>(() => paramId('document'));
+    const [clientId, setClientId] = useState<number | null>(() => paramId('client'));
+    const [folderId, setFolderId] = useState<number | null>(() => paramId('folder'));
     const [expanded, setExpanded] = useState<Set<number>>(new Set());
     const [selected, setSelected] = useState<ExplorerDocument | null>(null);
     const [viewing, setViewing] = useState<ExplorerDocument | null>(null);
@@ -59,6 +67,10 @@ export function ExplorerPage() {
     const [trashError, setTrashError] = useState<string | null>(null);
     const [versionOf, setVersionOf] = useState<ExplorerDocument | null>(null);
     const [versionError, setVersionError] = useState<string | null>(null);
+    const [reviewing, setReviewing] = useState<ExplorerDocument | null>(null);
+    const [editing, setEditing] = useState<ExplorerDocument | null>(null);
+    const [editError, setEditError] = useState<string | null>(null);
+    const updateMetadata = useUpdateMetadata();
 
     useEffect(() => {
         if (clientId === null && clients.length > 0) setClientId(clients[0]!.id);
@@ -75,6 +87,13 @@ export function ExplorerPage() {
     const children = current ? (index.children.get(current.id) ?? []) : roots;
 
     const documents = useFolderDocuments(current && current.kind !== 'client' ? current.id : null);
+
+    useEffect(() => {
+        if (pendingDocument === null || !documents.data) return;
+        const found = documents.data.find((d) => d.id === pendingDocument);
+        if (found) setSelected(found);
+        setPendingDocument(null);
+    }, [documents.data, pendingDocument]);
     const search = useSearchDocuments(space, space === 'client' ? clientId : null, query);
     const client = clients.find((c) => c.id === clientId);
     const mutations = useFolderMutations();
@@ -89,6 +108,14 @@ export function ExplorerPage() {
             const next = new Set(prev);
             tree.data.folders.filter((f) => f.kind === 'client' || f.kind === 'permanent').forEach((f) => next.add(f.id));
             // Comme la maquette : l'exercice le plus récent et ses pièces comptables sont dépliés.
+            // Dossier demandé dans l'adresse : ses parents sont dépliés.
+            if (folderId !== null) {
+                let parent = tree.data.folders.find((f) => f.id === folderId)?.parent_id ?? null;
+                while (parent !== null) {
+                    next.add(parent);
+                    parent = tree.data.folders.find((f) => f.id === parent)?.parent_id ?? null;
+                }
+            }
             const year = tree.data.folders.find((f) => f.kind === 'exercise');
             if (year) {
                 next.add(year.id);
@@ -98,6 +125,7 @@ export function ExplorerPage() {
 
             return next;
         });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [tree.data]);
 
     const open = (id: number | null) => {
@@ -183,7 +211,7 @@ export function ExplorerPage() {
         }
     };
 
-    const submitPick = (destinationId: number) => {
+    const submitPick = (destinationId: number, motive?: string) => {
         if (!pick) return;
         const onError = (error: unknown) => setDialogError(errorText(error));
         const label = ancestors(index, destinationId).map(folderLabel).join(' › ');
@@ -195,7 +223,7 @@ export function ExplorerPage() {
             );
         } else {
             moveDoc.mutate(
-                { id: pick.id, destinationId },
+                { id: pick.id, destinationId, reason: motive },
                 { onSuccess: () => { setPick(null); open(destinationId); toast({ tone: 'success', title: 'Document déplacé', message: label }); }, onError },
             );
         }
@@ -209,6 +237,7 @@ export function ExplorerPage() {
             id: selected.id,
             title: 'Déplacer le document',
             text: selected.name,
+            reasonRequired: Boolean(selected.can.reason_required),
             reason: (id) => {
                 const dest = index.byId.get(id)!;
                 if (id === selected.folder_id) return 'Emplacement actuel';
@@ -480,6 +509,11 @@ export function ExplorerPage() {
                                 onView={() => setViewing(selected)}
                                 onMove={moveSelected}
                                 onNewVersion={() => { setVersionError(null); setVersionOf(selected); }}
+                                onReview={() => setReviewing(selected)}
+                                onEdit={() => {
+                                    setEditError(null);
+                                    setEditing(selected);
+                                }}
                                 onDelete={() => { setTrashError(null); setToTrash(selected); }}
                             />
                         )}
@@ -508,6 +542,36 @@ export function ExplorerPage() {
                         },
                     )
                 }
+            />
+
+            <MetadataDialog
+                document={editing}
+                loading={updateMetadata.isPending}
+                error={editError}
+                onClose={() => setEditing(null)}
+                onSubmit={(payload) =>
+                    editing &&
+                    updateMetadata.mutate(
+                        { id: editing.id, payload },
+                        {
+                            onSuccess: (doc) => {
+                                setEditing(null);
+                                setSelected(doc);
+                                toast({ tone: 'success', title: 'Informations modifiées', message: doc.name });
+                            },
+                            onError: (error) => setEditError(errorText(error)),
+                        },
+                    )
+                }
+            />
+
+            <ReviewDialog
+                document={reviewing}
+                onClose={() => {
+                    setReviewing(null);
+                    // La fiche reprend le statut à jour après une décision.
+                    setSelected(null);
+                }}
             />
 
             <NewVersionDialog

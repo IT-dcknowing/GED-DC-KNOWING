@@ -16,7 +16,9 @@ import {
     moveFolder,
     renameFolder,
     restoreDocument,
+    updateDocumentMetadata,
     type DepositPayload,
+    type MetadataPayload,
     type Space,
 } from '@/api/explorer';
 
@@ -77,7 +79,16 @@ export function useDeposit() {
 export function useMoveDocument() {
     const invalidate = useInvalidate();
 
-    return useMutation({ mutationFn: ({ id, destinationId }: { id: number; destinationId: number }) => moveDocument(id, destinationId), onSuccess: invalidate });
+    return useMutation({
+        mutationFn: ({ id, destinationId, reason }: { id: number; destinationId: number; reason?: string }) => moveDocument(id, destinationId, reason),
+        onSuccess: invalidate,
+    });
+}
+
+export function useUpdateMetadata() {
+    const invalidate = useInvalidate();
+
+    return useMutation({ mutationFn: ({ id, payload }: { id: number; payload: MetadataPayload }) => updateDocumentMetadata(id, payload), onSuccess: invalidate });
 }
 
 export function useFolderMutations() {

@@ -19,6 +19,7 @@ import {
     type RolesCatalog,
 } from '@/api/admin';
 import { fetchCurrentUser, type CurrentUser } from '@/api/auth';
+import { createGrant, grantTargets, listGrants } from '@/api/perimeter';
 import { renderApp } from '@/test/renderWithRouter';
 
 vi.mock('@/api/auth', () => ({
@@ -28,6 +29,13 @@ vi.mock('@/api/auth', () => ({
     changePassword: vi.fn(),
     forgotPassword: vi.fn(),
     resetPassword: vi.fn(),
+}));
+
+vi.mock('@/api/perimeter', () => ({
+    listGrants: vi.fn(),
+    grantTargets: vi.fn(),
+    createGrant: vi.fn(),
+    revokeGrant: vi.fn(),
 }));
 
 vi.mock('@/api/admin', () => ({
@@ -406,5 +414,31 @@ describe('groupes d’utilisateurs (étape D)', () => {
 
         await user.click(await screen.findByRole('tab', { name: 'Règles de connexion' }));
         expect(await screen.findByText('5 échecs consécutifs : compte verrouillé 15 minutes')).toBeInTheDocument();
+    });
+});
+
+describe('périmètre d’un compte (lot 2.4)', () => {
+    it('liste les accès nominatifs et en attribue un nouveau', async () => {
+        const user = userEvent.setup();
+        vi.mocked(fetchCurrentUser).mockResolvedValue({ ...ADMIN, permissions: [...ADMIN.permissions, 'access-grants.manage'] });
+        vi.mocked(getUser).mockResolvedValue({ ...FATOU, company: { id: 1, code: 'DCK', name: 'DC-KNOWING' } });
+        vi.mocked(listGrants).mockResolvedValue([
+            { id: 3, user_id: 2, type: 'client', target_id: 7, target: 'CLI-0042 · KANGA DISTRIBUTION', mode: 'consultation', mode_label: 'Consultation', ends_on: null, expired: false, created_by: 'Admin Principal', created_at: null },
+        ]);
+        vi.mocked(grantTargets).mockResolvedValue({ clients: [{ id: 9, code: 'CLI-0050', name: 'ATLAS BTP' }], departments: [], folders: [] });
+        vi.mocked(createGrant).mockResolvedValue({ id: 4, user_id: 2, type: 'client', target_id: 9, target: 'CLI-0050 · ATLAS BTP', mode: 'depot', mode_label: 'Consultation et dépôt', ends_on: null, expired: false, created_by: 'Admin Principal', created_at: null });
+        renderApp(PATH);
+
+        await user.click(await screen.findByRole('button', { name: 'Fiche de Fatou Bamba' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Fatou Bamba' });
+        const panel = await within(dialog).findByRole('region', { name: 'Périmètre' });
+        expect(await within(panel).findByText(/KANGA DISTRIBUTION/)).toBeInTheDocument();
+
+        await user.click(within(panel).getByRole('button', { name: 'Ajouter un accès' }));
+        await user.selectOptions(await within(panel).findByRole('combobox', { name: 'Client' }), '9');
+        await user.selectOptions(within(panel).getByRole('combobox', { name: 'Mode' }), 'depot');
+        await user.click(within(panel).getByRole('button', { name: "Attribuer l'accès" }));
+        await waitFor(() => expect(createGrant).toHaveBeenCalledWith({ user_id: 2, type: 'client', target_id: 9, mode: 'depot', ends_on: null }));
+        expect(await screen.findByText('Accès attribué')).toBeInTheDocument();
     });
 });

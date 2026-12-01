@@ -6,7 +6,7 @@ export type CurrentUser = {
     id: number;
     name: string;
     email: string;
-    role: { key: string; label: string } | null;
+    role: { key: string; label: string; scope?: 'cabinet' | 'departement' | 'nominatif' } | null;
     permissions: string[];
     department: { id: number; code: string; name: string } | null;
     /** Compagnie du compte (étape A) ; null pour un compte de la plateforme (Super Administrateur). */

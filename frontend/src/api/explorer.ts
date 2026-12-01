@@ -47,10 +47,20 @@ export type ExplorerDocument = {
     tiers: string | null;
     amount: number | null;
     document_date: string | null;
+    /** depose (type sans validation), brouillon, attente, verification, valide, rejete. */
     status: string;
+    status_label?: string;
+    /** Circuit de validation ; null pour un document « Déposé ». */
+    validation?: {
+        validator: string | null;
+        submitted_at: string | null;
+        decided_at: string | null;
+        reject_reason: string | null;
+        own_deposit: boolean;
+    } | null;
     space: Space;
     folder_id: number;
-    client: { id: number; code: string; name: string } | null;
+    client: { id: number; code: string; name: string; departments?: string[] } | null;
     type: { id: number; code: string; name: string } | null;
     depositor: string | null;
     deposited_at: string | null;
@@ -59,7 +69,7 @@ export type ExplorerDocument = {
     /** Corbeille (lot 3.6). */
     deleted_at?: string | null;
     deleted_by?: string | null;
-    can: { download: boolean; move: boolean; add_version?: boolean; delete?: boolean; restore?: boolean };
+    can: { download: boolean; move: boolean; edit?: boolean; reason_required?: boolean; add_version?: boolean; delete?: boolean; restore?: boolean; submit?: boolean; validate?: boolean };
 };
 
 export type DepositPayload = {
@@ -73,6 +83,8 @@ export type DepositPayload = {
     label: string;
     amount: string;
     files: File[];
+    /** Type soumis à validation : false garde le dépôt en brouillon. */
+    submit?: boolean;
 };
 
 export async function listExplorerClients(): Promise<{ clients: ExplorerClient[]; cabinet: boolean }> {
@@ -114,14 +126,15 @@ export async function depositDocuments(payload: DepositPayload): Promise<{ docum
     const amount = payload.amount.replace(/\D/g, '');
     if (amount) form.append('amount', amount);
     payload.files.forEach((file) => form.append('files[]', file));
+    if (payload.submit === false) form.append('submit', '0');
 
     const { data } = await api.post<{ data: ExplorerDocument[]; folder_id: number }>('/documents', form);
 
     return { documents: data.data, folderId: data.folder_id };
 }
 
-export async function moveDocument(id: number, destinationId: number): Promise<ExplorerDocument> {
-    const { data } = await api.post<{ data: ExplorerDocument }>(`/documents/${id}/move`, { destination_id: destinationId });
+export async function moveDocument(id: number, destinationId: number, reason?: string): Promise<ExplorerDocument> {
+    const { data } = await api.post<{ data: ExplorerDocument }>(`/documents/${id}/move`, { destination_id: destinationId, reason: reason?.trim() || undefined });
 
     return data.data;
 }
@@ -153,6 +166,21 @@ export async function addVersion(id: number, file: File, note: string): Promise<
     const { data } = await api.post<{ data: ExplorerDocument; message: string }>(`/documents/${id}/versions`, form);
 
     return { document: data.data, message: data.message };
+}
+
+/** Métadonnées modifiables (INC-07) : le nom est recalculé par le serveur. */
+export type MetadataPayload = { document_date: string; tiers: string; label: string; amount: string };
+
+export async function updateDocumentMetadata(id: number, payload: MetadataPayload): Promise<ExplorerDocument> {
+    const amount = payload.amount.replace(/\D/g, '');
+    const { data } = await api.patch<{ data: ExplorerDocument }>(`/documents/${id}`, {
+        document_date: payload.document_date,
+        tiers: payload.tiers.trim() || null,
+        label: payload.label.trim(),
+        amount: amount ? Number(amount) : null,
+    });
+
+    return data.data;
 }
 
 export async function deleteDocument(id: number, reason: string): Promise<void> {

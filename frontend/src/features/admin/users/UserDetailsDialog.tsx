@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { ExtraPermissionsSection } from '@/features/admin/users/ExtraPermissionsSection';
+import { COMPANY_WIDE_ROLES, PerimeterSection } from '@/features/admin/users/PerimeterSection';
 import { TransferPrimaryDialog } from '@/features/admin/users/TransferPrimaryDialog';
 import { useUser } from '@/features/admin/users/useUsersAdmin';
 import { hasPermission, useCurrentUser } from '@/features/auth/useAuth';
@@ -116,6 +117,10 @@ export function UserDetailsDialog({ userId, onClose, onEdit, onResetPassword, on
             {/* Étape D : pas d'habilitation supplémentaire pour un compte de la plateforme. */}
             {user && user.company && user.role?.key !== 'super_admin' && (
                 <ExtraPermissionsSection user={user} editable={hasPermission(me, 'habilitations.manage') && !isSelf} />
+            )}
+            {/* Lot 2.4 : accès nominatifs des comptes qui ne voient pas toute la compagnie. */}
+            {user && user.company && hasPermission(me, 'access-grants.manage') && !COMPANY_WIDE_ROLES.includes(user.role?.key ?? '') && (
+                <PerimeterSection user={user} editable={!isSelf} />
             )}
             {protectedPrimary && (
                 <div className="mt-3.5">

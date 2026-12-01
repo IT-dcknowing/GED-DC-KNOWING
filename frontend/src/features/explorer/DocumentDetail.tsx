@@ -1,7 +1,7 @@
-import { ArrowRightLeft, Download, Eye, GitBranch, Trash2, X } from 'lucide-react';
+import { ArrowRightLeft, Download, Eye, GitBranch, Pencil, Stamp, Trash2, X } from 'lucide-react';
 
 import { downloadUrl, formatAmount, formatSize, type ExplorerDocument } from '@/api/explorer';
-import { Badge } from '@/components/ui/Badge';
+import { StatusBadge } from '@/features/validations/StatusBadge';
 import { Button } from '@/components/ui/Button';
 import { FileBadge } from '@/features/explorer/DocumentsTable';
 import { VersionHistory } from '@/features/explorer/VersionDialogs';
@@ -25,6 +25,8 @@ export function DocumentDetail({
     onView,
     onMove,
     onNewVersion,
+    onReview,
+    onEdit,
     onDelete,
 }: {
     document: ExplorerDocument;
@@ -33,6 +35,8 @@ export function DocumentDetail({
     onView: () => void;
     onMove: () => void;
     onNewVersion: () => void;
+    onReview: () => void;
+    onEdit: () => void;
     onDelete: () => void;
 }) {
     const rows: [string, string | null][] = [
@@ -93,6 +97,11 @@ export function DocumentDetail({
                             Déplacer
                         </Button>
                     )}
+                    {document.can.edit && (
+                        <Button size="sm" variant="secondary" onClick={onEdit} icon={<Pencil aria-hidden="true" className="size-3.5" />}>
+                            Modifier
+                        </Button>
+                    )}
                     {document.can.add_version && (
                         <Button size="sm" variant="secondary" onClick={onNewVersion} icon={<GitBranch aria-hidden="true" className="size-3.5" />}>
                             Nouvelle version
@@ -114,11 +123,20 @@ export function DocumentDetail({
                             </div>
                         ))}
                 </dl>
-                {document.type && document.status === 'depose' && (
-                    <div className="mx-4 mb-4">
-                        <Badge tone="grey">Déposé</Badge>
-                    </div>
-                )}
+                <div className="mx-4 mb-4 flex flex-wrap items-center gap-2">
+                    <StatusBadge document={document} />
+                    {document.validation?.validator && <span className="text-[12px] text-ink-3">Valideur : {document.validation.validator}</span>}
+                    {document.validation && (
+                        <Button size="sm" variant={document.can.validate || document.can.submit ? 'primary' : 'secondary'} onClick={onReview} icon={<Stamp aria-hidden="true" className="size-3.5" />}>
+                            {document.can.validate ? 'Examiner' : document.can.submit ? 'Soumettre' : 'Suivi de validation'}
+                        </Button>
+                    )}
+                    {document.status === 'rejete' && document.validation?.reject_reason && (
+                        <p className="w-full rounded-lg border border-danger/25 bg-danger-bg px-3 py-2 text-[12px] text-danger">
+                            <strong>Rejeté, motif :</strong> {document.validation.reject_reason}
+                        </p>
+                    )}
+                </div>
                 <VersionHistory document={document} />
             </div>
         </aside>

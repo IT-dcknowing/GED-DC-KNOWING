@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchCurrentUser, type CurrentUser } from '@/api/auth';
 import {
     addVersion,
+    updateDocumentMetadata,
     deleteDocument,
     depositDocuments,
     fetchTree,
@@ -40,6 +41,7 @@ vi.mock('@/api/explorer', async (importOriginal) => ({
     listTrash: vi.fn(),
     listVersions: vi.fn(),
     addVersion: vi.fn(),
+    updateDocumentMetadata: vi.fn(),
 }));
 
 const LAZY = { timeout: 10000 };
@@ -124,6 +126,7 @@ beforeEach(() => {
         { id: 21, number: 1, name: DOC.name, original_name: 'scan.pdf', extension: 'pdf', size_bytes: 120000, note: null, uploader: 'Awa Koné', created_at: '2026-04-02T10:00:00+00:00', current: true },
     ]);
     vi.mocked(addVersion).mockReset();
+    vi.mocked(updateDocumentMetadata).mockReset();
 });
 
 describe('Explorateur documentaire', () => {
@@ -246,5 +249,34 @@ describe('Explorateur documentaire', () => {
         await user.click(within(dialog).getByRole('button', { name: 'Enregistrer la version v2' }));
         await waitFor(() => expect(addVersion).toHaveBeenCalledWith(11, file, 'abc : correction du solde'));
         expect(await screen.findByText('Version 2 enregistrée.')).toBeInTheDocument();
+    }, 30000);
+
+    it('modifie les informations d\'un document et exige un motif pour supprimer un document validé', async () => {
+        const user = userEvent.setup();
+        const validated = { ...DOC, status: 'valide', status_label: 'Validé', can: { ...DOC.can, edit: true, delete: true, reason_required: true } };
+        vi.mocked(listDocuments).mockResolvedValue([validated]);
+        vi.mocked(updateDocumentMetadata).mockResolvedValue({ ...validated, tiers: 'MTN CI', name: '2026-03-15_CLI-0042_FACT-ACH_MTN-CI_Abonnement-fibre-mars.pdf' });
+        renderApp(PATH);
+
+        const tree = await screen.findByRole('tree', { name: 'Arborescence' }, LAZY);
+        await user.click(within(tree).getByRole('button', { name: '01 Achats' }));
+        await user.click(await screen.findByRole('button', { name: DOC.name }));
+        const sheet = screen.getByRole('complementary', { name: 'Fiche du document' });
+
+        await user.click(within(sheet).getByRole('button', { name: 'Modifier' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Modifier les informations' });
+        const tiers = within(dialog).getByPlaceholderText('ex. Orange CI');
+        await user.clear(tiers);
+        await user.type(tiers, 'MTN CI');
+        await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+        await waitFor(() => expect(updateDocumentMetadata).toHaveBeenCalledWith(11, expect.objectContaining({ tiers: 'MTN CI', label: 'Abonnement fibre mars' })));
+        expect(await screen.findByText('Informations modifiées')).toBeInTheDocument();
+
+        await user.click(within(screen.getByRole('complementary', { name: 'Fiche du document' })).getByRole('button', { name: 'Supprimer' }));
+        const confirm = await screen.findByRole('dialog', { name: 'Supprimer le document ?' });
+        expect(within(confirm).getByText(/obligatoire, document validé/)).toBeInTheDocument();
+        expect(within(confirm).getByRole('button', { name: 'Supprimer' })).toBeDisabled();
+        await user.type(within(confirm).getByRole('textbox'), 'Doublon validé par erreur');
+        expect(within(confirm).getByRole('button', { name: 'Supprimer' })).toBeEnabled();
     }, 30000);
 });

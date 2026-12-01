@@ -93,8 +93,15 @@ export function ExercisesTable({ exercises, onClose, onReopen }: ExercisesTableP
                                         </span>
                                     )}
                                 </td>
-                                <td className="px-3 py-2.5 align-top text-[12.5px] text-ink-2" title="Disponible avec le module Archives">
-                                    —
+                                <td className="px-3 py-2.5 align-top text-[12.5px] text-ink-2">
+                                    {exercise.archive ? (
+                                        <>
+                                            {exercise.archive.state === 'archive' ? 'Archivé' : 'Proposé'} le {formatDate(exercise.archive.at)}
+                                            {exercise.archive.by && <span className="mt-0.5 block text-[11.5px] text-ink-3">par {exercise.archive.by}</span>}
+                                        </>
+                                    ) : (
+                                        '—'
+                                    )}
                                 </td>
                                 <td className="px-3 py-2.5 text-right align-top whitespace-nowrap">
                                     <span className="inline-flex items-center gap-0.5">

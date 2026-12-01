@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fetchCurrentUser, type CurrentUser } from '@/api/auth';
 import { removeOwnLogo, uploadOwnLogo } from '@/api/companies';
+import { computeName, fetchSettings, updateDocumentType, updateSettings, type SettingsOverview } from '@/api/settings';
 import { renderApp } from '@/test/renderWithRouter';
 
 vi.mock('@/api/auth', () => ({
@@ -20,6 +21,38 @@ vi.mock('@/api/companies', async (importOriginal) => ({
     uploadOwnLogo: vi.fn(),
     removeOwnLogo: vi.fn(),
 }));
+
+vi.mock('@/api/settings', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@/api/settings')>()),
+    fetchSettings: vi.fn(),
+    updateSettings: vi.fn(),
+    updateDocumentType: vi.fn(),
+    createDocumentType: vi.fn(),
+    renameCategory: vi.fn(),
+    computeName: vi.fn(),
+}));
+
+const OVERVIEW: SettingsOverview = {
+    settings: {
+        'deposit.max_mb': 500,
+        'deposit.multiple': true,
+        'archive.delay_years': 0,
+        'notify.deposit': true,
+        'notify.validation': true,
+        'notify.rejection': true,
+        'notify.archive': true,
+        'notify.digest': false,
+    },
+    can: { manage: true, documentary: true },
+    categories: [{ id: 1, code: 'PIECES', name: 'Pièces comptables', types: 1 }],
+    types: [
+        { id: 1, code: 'FACT-ACH', name: 'Facture fournisseur', requires_validation: false, is_active: true, space: 'client', target: 'ex/pc/ach', cabinet_only: false, category: { id: 1, code: 'PIECES', name: 'Pièces comptables' } },
+    ],
+    targets: [{ key: 'ex/pc/ach', label: 'EX_AAAA › 01 Pièces comptables › 01 Achats', space: 'client' }],
+    naming: { pattern: 'AAAA-MM-JJ_PROPRIETAIRE_TYPE_TIERS_LIBELLE.ext', rules: 'Règles.' },
+    deposit: { max_cap_mb: 500, max_files: 20, allowed: ['PDF', 'DOCX'], refused: ['EXE', 'ZIP'], antivirus: 'Non analysé en local.' },
+    departments: [{ id: 1, code: 'DEP-01', name: 'Comptabilité', manager: 'Awa Koné', clients: 3 }],
+};
 
 const PATH = '/parametres';
 const LAZY = { timeout: 10000 };
@@ -46,6 +79,10 @@ beforeEach(() => {
     vi.mocked(fetchCurrentUser).mockReset().mockResolvedValue(ADMIN);
     vi.mocked(uploadOwnLogo).mockReset().mockResolvedValue('/api/v1/company/logo?v=1');
     vi.mocked(removeOwnLogo).mockReset().mockResolvedValue(undefined);
+    vi.mocked(fetchSettings).mockReset().mockResolvedValue(OVERVIEW);
+    vi.mocked(updateSettings).mockReset().mockResolvedValue(OVERVIEW.settings);
+    vi.mocked(updateDocumentType).mockReset().mockResolvedValue({ ...OVERVIEW.types[0]!, is_active: false });
+    vi.mocked(computeName).mockReset().mockResolvedValue('2026-11-30_CLI-0001_FACT-ACH_Orange-CI_Abonnement-fibre-mars.pdf');
 });
 
 function fileInput(): HTMLInputElement {
@@ -94,4 +131,42 @@ describe('paramètres de la compagnie : logo', () => {
         await waitFor(() => expect(removeOwnLogo).toHaveBeenCalled());
         expect(await screen.findByText('Logo retiré.')).toBeInTheDocument();
     }, 15000);
+});
+
+describe('paramètres documentaires', () => {
+    const GED: CurrentUser = { ...ADMIN, role: { key: 'resp_ged', label: 'Responsable GED', scope: 'cabinet' }, permissions: ['settings.documentary', 'documents.upload'] };
+
+    it('le Responsable GED règle le dépôt ; les notifications sont en lecture seule', async () => {
+        const user = userEvent.setup();
+        vi.mocked(fetchCurrentUser).mockResolvedValue(GED);
+        vi.mocked(fetchSettings).mockResolvedValue({ ...OVERVIEW, can: { manage: false, documentary: true } });
+        renderApp(PATH);
+
+        const deposit = await screen.findByRole('region', { name: 'Paramètres de dépôt' }, LAZY);
+        expect(screen.queryByRole('region', { name: 'Logo de la compagnie' })).not.toBeInTheDocument();
+        await user.selectOptions(within(deposit).getByRole('combobox', { name: 'Taille maximale par fichier' }), '25');
+        await user.click(within(deposit).getByRole('switch', { name: 'Dépôt multiple' }));
+        await user.click(within(deposit).getByRole('button', { name: 'Enregistrer' }));
+        await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({ 'deposit.max_mb': 25, 'deposit.multiple': false }));
+
+        const notifications = screen.getByRole('region', { name: 'Paramètres de notification' });
+        expect(within(notifications).getByText('Lecture seule')).toBeInTheDocument();
+        expect(within(notifications).getByRole('switch', { name: 'Rejet' })).toBeDisabled();
+    }, 30000);
+
+    it('désactive un type et calcule un nom avec le testeur', async () => {
+        const user = userEvent.setup();
+        renderApp(PATH);
+
+        const types = await screen.findByRole('region', { name: 'Types de documents' }, LAZY);
+        await user.click(within(types).getByRole('button', { name: 'Modifier le type FACT-ACH' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Modifier le type FACT-ACH' });
+        await user.click(within(dialog).getByRole('switch', { name: 'Type actif' }));
+        await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+        await waitFor(() => expect(updateDocumentType).toHaveBeenCalledWith(1, { name: 'Facture fournisseur', requires_validation: false, is_active: false }));
+
+        const naming = screen.getByRole('region', { name: 'Règles de nommage' });
+        expect(await within(naming).findByText('2026-11-30_CLI-0001_FACT-ACH_Orange-CI_Abonnement-fibre-mars.pdf')).toBeInTheDocument();
+        expect(computeName).toHaveBeenCalledWith(expect.objectContaining({ type_code: 'FACT-ACH', client_code: 'CLI-0001' }));
+    }, 30000);
 });

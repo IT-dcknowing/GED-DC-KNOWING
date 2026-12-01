@@ -72,6 +72,8 @@ export function DepositDialog({
     const [error, setError] = useState<string | null>(null);
     const [over, setOver] = useState(false);
     const [prefilled, setPrefilled] = useState(false);
+    // Type soumis à validation : soumettre (par défaut) ou garder en brouillon.
+    const [submitNow, setSubmitNow] = useState(true);
 
     const tree = useTree(space, space === 'client' ? clientId : null);
     const index = useMemo(() => buildIndex(tree.data?.folders ?? []), [tree.data]);
@@ -95,6 +97,7 @@ export function DepositDialog({
         setAmount('');
         setError(null);
         setPrefilled(false);
+        setSubmitNow(true);
     }, [preset, clients]);
 
     // Type, exercice et sous-dossier proposés à partir du dossier ouvert.
@@ -166,6 +169,7 @@ export function DepositDialog({
                 label: files.length === 1 ? label : '',
                 amount: space === 'client' ? amount : '',
                 files,
+                submit: type.requires_validation ? submitNow : undefined,
             },
             {
                 onSuccess: ({ documents, folderId }) =>
@@ -398,6 +402,22 @@ export function DepositDialog({
                         </Field>
                     )}
                 </div>
+
+                {type?.requires_validation && (
+                    <fieldset>
+                        <legend className="mb-[5px] text-xs font-semibold text-ink-2">Validation requise pour ce type</legend>
+                        <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-[13px] text-ink">
+                            <label className="flex items-center gap-2">
+                                <input type="radio" name="deposit-status" className="accent-or" checked={submitNow} onChange={() => setSubmitNow(true)} />
+                                Soumettre à validation (En attente)
+                            </label>
+                            <label className="flex items-center gap-2">
+                                <input type="radio" name="deposit-status" className="accent-or" checked={!submitNow} onChange={() => setSubmitNow(false)} />
+                                Garder en brouillon
+                            </label>
+                        </div>
+                    </fieldset>
+                )}
 
                 <div className="grid gap-[5px] rounded-[10px] bg-naturel px-3 py-2.5 text-[12.5px]">
                     <span className="text-[11px] font-semibold tracking-[0.4px] text-ink-3 uppercase">Sera rangé dans</span>

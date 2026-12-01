@@ -28,6 +28,8 @@ export function DeleteDocumentDialog({
     onClose: () => void;
 }) {
     const [reason, setReason] = useState('');
+    // Document validé (L3) : motif obligatoire, 10 caractères au moins.
+    const required = Boolean(document?.can.reason_required);
 
     useEffect(() => setReason(''), [document]);
 
@@ -44,7 +46,7 @@ export function DeleteDocumentDialog({
                     <Button variant="secondary" onClick={onClose} disabled={loading}>
                         Annuler
                     </Button>
-                    <Button variant="danger" onClick={() => onConfirm(reason)} loading={loading}>
+                    <Button variant="danger" onClick={() => onConfirm(reason)} loading={loading} disabled={required && reason.trim().length < 10}>
                         Supprimer
                     </Button>
                 </>
@@ -56,7 +58,15 @@ export function DeleteDocumentDialog({
                 dans son dossier d'origine. L'opération est inscrite au journal d'activité.
             </p>
             <label className="block">
-                <span className="mb-[5px] block text-xs font-semibold text-ink-2">Motif (facultatif)</span>
+                <span className="mb-[5px] block text-xs font-semibold text-ink-2">
+                    {required ? (
+                        <>
+                            Motif (obligatoire, document validé) <b className="text-danger">*</b>
+                        </>
+                    ) : (
+                        'Motif (facultatif)'
+                    )}
+                </span>
                 <textarea
                     value={reason}
                     maxLength={300}

@@ -27,10 +27,10 @@ export type Exercise = {
     folder?: { id: number; path: string; is_read_only: boolean } | null;
     created_by?: ExercisePerson | null;
     created_at: string | null;
-    /** Disponible avec le module Documents (lot 3) : null tant qu'il n'existe pas. */
+    /** Documents de l'exercice (hors corbeille). */
     documents_count: number | null;
-    /** Disponible avec l'archivage (lot 5.1) : null tant qu'il n'existe pas. */
-    archive: null;
+    /** Archivage : proposition en attente ou exercice archivé ; null sinon. */
+    archive: { state: 'propose' | 'archive'; at: string | null; by: string | null } | null;
     can: { close: boolean; reopen: boolean } | null;
 };
 

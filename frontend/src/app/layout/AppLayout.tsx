@@ -2,17 +2,21 @@ import {
     Briefcase,
     Building,
     Building2,
+    FolderOpen,
     FolderTree,
+    Archive,
     ChevronDown,
     ChevronRight,
     ChevronsLeft,
     ChevronsRight,
+    History,
     KeyRound,
     LayoutDashboard,
     Layers,
     LogOut,
     Menu,
     Settings,
+    Stamp,
     Users,
     X,
 } from 'lucide-react';
@@ -23,6 +27,10 @@ import type { CurrentUser } from '@/api/auth';
 import { canViewDepartments } from '@/api/departments';
 import { BrandMark, brandInitials } from '@/components/ui/BrandMark';
 import { hasPermission, useCurrentUser, useLogout } from '@/features/auth/useAuth';
+import { useArchivesSummary } from '@/features/archives/useArchives';
+import { GlobalSearch } from '@/features/header/GlobalSearch';
+import { NotificationBell } from '@/features/header/NotificationBell';
+import { useValidationSummary } from '@/features/validations/useValidations';
 
 type NavItem = {
     to: string;
@@ -32,16 +40,21 @@ type NavItem = {
     permission?: string;
     /** Règle d'affichage propre au module, quand l'accès ne dépend pas d'une seule permission. */
     visible?: (user: CurrentUser | null | undefined) => boolean;
+    /** Pastille de compteur (validations à traiter ou dépôts à suivre). */
+    badge?: 'validations' | 'archives';
 };
 
 type NavGroup = { label: string | null; items: NavItem[] };
+
+const canSeeArchives = (user: CurrentUser | null | undefined) =>
+    Boolean(user?.company) && ['archives.propose', 'archives.confirm', 'archives.reopen'].some((p) => hasPermission(user, p));
 
 /**
  * Seuls les modules réellement disponibles figurent dans le menu, regroupés comme dans la maquette.
  * Les autres (explorateur, validations…) seront ajoutés au fil de leur développement.
  */
 const NAV_GROUPS: NavGroup[] = [
-    // Groupes de la maquette : Pilotage, Documents, Traitement (validations, archives : à venir), Administration.
+    // Groupes de la maquette : Pilotage, Documents, Traitement (validations, archives), Administration.
     { label: 'Pilotage', items: [{ to: '/', label: 'Tableau de bord', icon: LayoutDashboard }] },
     {
         label: 'Documents',
@@ -49,7 +62,35 @@ const NAV_GROUPS: NavGroup[] = [
             { to: '/explorateur', label: 'Explorateur documentaire', icon: FolderTree, visible: (user) => Boolean(user?.company) },
             { to: '/clients', label: 'Clients', icon: Building2 },
             { to: '/departements', label: 'Départements', icon: Briefcase, visible: canViewDepartments },
+            {
+                to: '/dossiers-permanents',
+                label: 'Dossiers permanents',
+                icon: FolderOpen,
+                // Comme la maquette : pas pour les profils nominatifs (Stagiaire, Auditeur).
+                visible: (user) => Boolean(user?.company) && user?.role?.scope !== 'nominatif' && !['stagiaire', 'auditeur'].includes(user?.role?.key ?? ''),
+            },
             { to: '/exercices', label: 'Exercices annuels', icon: Layers },
+        ],
+    },
+    {
+        label: 'Traitement',
+        items: [
+            {
+                to: '/validations',
+                label: 'Validations',
+                icon: Stamp,
+                badge: 'validations',
+                // Comptes de compagnie qui valident ou soumettent (pas l'Auditeur, comme la maquette).
+                visible: (user) => Boolean(user?.company) && (hasPermission(user, 'documents.validate') || hasPermission(user, 'documents.submit')),
+            },
+            {
+                to: '/archives',
+                label: 'Archives',
+                icon: Archive,
+                badge: 'archives',
+                // Proposer, confirmer ou rouvrir (Directeur, Responsable GED, Administrateur de compagnie).
+                visible: canSeeArchives,
+            },
         ],
     },
     {
@@ -57,13 +98,13 @@ const NAV_GROUPS: NavGroup[] = [
         items: [
             { to: '/administration/compagnies', label: 'Compagnies', icon: Building, permission: 'companies.manage' },
             { to: '/administration/utilisateurs', label: 'Utilisateurs et rôles', icon: Users, permission: 'users.manage' },
+            { to: '/journal', label: 'Journal d\'activité', icon: History, permission: 'journal.view' },
             {
                 to: '/parametres',
                 label: 'Paramètres',
                 icon: Settings,
-                permission: 'settings.manage',
-                // Réglages d'une compagnie : sans objet pour un compte de la plateforme.
-                visible: (user) => Boolean(user?.company),
+                // Réglages d'une compagnie : Administrateur (tout) ou Responsable GED (sections documentaires).
+                visible: (user) => Boolean(user?.company) && (hasPermission(user, 'settings.manage') || hasPermission(user, 'settings.documentary')),
             },
         ],
     },
@@ -142,6 +183,9 @@ function Sidebar({ className = '', onClose, collapsed = false, onToggleCollapsed
     const { data: user } = useCurrentUser();
     const logoutMutation = useLogout();
     const navigate = useNavigate();
+    const summary = useValidationSummary(Boolean(user?.company) && (hasPermission(user, 'documents.validate') || hasPermission(user, 'documents.submit')));
+    const archivesSummary = useArchivesSummary(canSeeArchives(user) && hasPermission(user, 'archives.confirm'));
+    const badgeCounts = { validations: summary.data?.count ?? 0, archives: archivesSummary.data?.count ?? 0 };
 
     return (
         <aside
@@ -179,7 +223,7 @@ function Sidebar({ className = '', onClose, collapsed = false, onToggleCollapsed
                             )}
                             {collapsed && <div className="mx-3 my-2.5 border-t border-contour/15" aria-hidden="true" />}
                             <ul className="space-y-0.5">
-                                {items.map(({ to, label, icon: Icon }) => (
+                                {items.map(({ to, label, icon: Icon, badge }) => (
                                     <li key={to}>
                                         <NavLink
                                             to={to}
@@ -196,6 +240,14 @@ function Sidebar({ className = '', onClose, collapsed = false, onToggleCollapsed
                                         >
                                             <Icon aria-hidden="true" className="size-[17px] shrink-0 text-contour" />
                                             {!collapsed && label}
+                                            {badge && badgeCounts[badge] > 0 && (
+                                                <span
+                                                    className={`rounded-full bg-or px-[7px] py-px text-[11px] font-bold tabular-nums text-ebene ${collapsed ? 'absolute top-1 right-2' : 'ml-auto'}`}
+                                                >
+                                                    <span aria-hidden="true">{badgeCounts[badge]}</span>
+                                                    <span className="sr-only">{`, ${badgeCounts[badge]} à traiter`}</span>
+                                                </span>
+                                            )}
                                         </NavLink>
                                     </li>
                                 ))}
@@ -272,6 +324,19 @@ function Breadcrumbs() {
     );
 }
 
+/** Recherche globale et cloche (maquette : .g-search, notifications) : comptes de compagnie. */
+function HeaderTools() {
+    const { data: user } = useCurrentUser();
+    if (!user?.company) return null;
+
+    return (
+        <>
+            <GlobalSearch />
+            <NotificationBell />
+        </>
+    );
+}
+
 function Topbar({ onOpenNav }: { onOpenNav: () => void }) {
     return (
         <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-line bg-white/90 px-4 backdrop-blur sm:px-6">
@@ -286,7 +351,8 @@ function Topbar({ onOpenNav }: { onOpenNav: () => void }) {
 
             <Breadcrumbs />
 
-            <div className="ml-auto flex min-w-0 items-center">
+            <div className="ml-auto flex min-w-0 items-center gap-2.5">
+                <HeaderTools />
                 <UserMenu />
             </div>
         </header>

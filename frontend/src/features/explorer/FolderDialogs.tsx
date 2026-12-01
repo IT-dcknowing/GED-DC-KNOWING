@@ -84,6 +84,8 @@ export type PickRequest = {
     text: string;
     /** Dossier impossible à choisir et la raison affichée. */
     reason: (folderId: number) => string | null;
+    /** Document validé (L3) : motif obligatoire, 10 caractères au moins. */
+    reasonRequired?: boolean;
 };
 
 /** Choix d'un dossier de destination (maquette : liste « Déplacer ici »). */
@@ -99,12 +101,17 @@ export function PickFolderDialog({
     index: TreeIndex;
     loading: boolean;
     error: string | null;
-    onPick: (folderId: number) => void;
+    onPick: (folderId: number, motive?: string) => void;
     onClose: () => void;
 }) {
     const [selected, setSelected] = useState<number | null>(null);
+    const [motive, setMotive] = useState('');
 
-    useEffect(() => setSelected(null), [request]);
+    useEffect(() => {
+        setSelected(null);
+        setMotive('');
+    }, [request]);
+    const motiveMissing = Boolean(request?.reasonRequired) && motive.trim().length < 10;
 
     return (
         <Modal
@@ -119,13 +126,27 @@ export function PickFolderDialog({
                     <Button variant="secondary" onClick={onClose} disabled={loading}>
                         Annuler
                     </Button>
-                    <Button onClick={() => selected !== null && onPick(selected)} disabled={selected === null} loading={loading}>
+                    <Button onClick={() => selected !== null && onPick(selected, request?.reasonRequired ? motive : undefined)} disabled={selected === null || motiveMissing} loading={loading}>
                         Déplacer ici
                     </Button>
                 </>
             }
         >
             {error && <FormAlert tone="error">{error}</FormAlert>}
+            {request?.reasonRequired && (
+                <label className="mb-3 block">
+                    <span className="mb-[5px] block text-xs font-semibold text-ink-2">
+                        Motif du déplacement (document validé) <b className="text-danger">*</b>
+                    </span>
+                    <textarea
+                        value={motive}
+                        maxLength={300}
+                        onChange={(event) => setMotive(event.target.value)}
+                        placeholder="10 caractères au moins, inscrit au journal"
+                        className="min-h-[64px] w-full rounded-[9px] border border-line bg-white px-3 py-2 text-[13.5px] placeholder:text-ink-3 focus:border-or focus:outline-none"
+                    />
+                </label>
+            )}
             <div role="listbox" aria-label="Dossiers de destination" className="grid max-h-[52vh] gap-px overflow-y-auto rounded-[10px] border border-line p-1.5">
                 {flatten(index).map(({ folder, depth }) => {
                     const reason = request?.reason(folder.id) ?? null;
