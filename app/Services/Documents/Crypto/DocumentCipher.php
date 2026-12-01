@@ -42,60 +42,93 @@ class DocumentCipher
      */
     public function encryptFile(string $source, string $destination, int $companyId, string $storagePath): array
     {
-        $keyId = $this->keys->activeKeyId();
-        $dek = random_bytes(32);
-        $chunkSize = $this->chunkSize();
-        $header = self::MAGIC.chr(self::VERSION).pack('N', $chunkSize).random_bytes(8);
-        $context = $this->context($companyId, $storagePath);
-
         $in = @fopen($source, 'rb');
-        $out = $in === false ? false : @fopen($destination, 'xb');
 
-        if ($in === false || $out === false) {
-            if ($in !== false) {
-                fclose($in);
-            }
-
+        if ($in === false) {
             throw new RuntimeException('Chiffrement : fichier source ou destination inaccessible.');
         }
 
         try {
+            return $this->encryptChunks($this->fileChunks($in), $destination, $companyId, $storagePath);
+        } finally {
+            fclose($in);
+        }
+    }
+
+    /**
+     * Chiffre un flux de morceaux en clair de taille quelconque (restauration d'une version : le
+     * contenu déchiffré de l'ancienne version est re-chiffré sans jamais toucher le disque en clair).
+     * Les morceaux sont regroupés en blocs de taille fixe ; le dernier bloc est marqué.
+     *
+     * @param  iterable<string>  $chunks
+     * @return array{key_id: string, wrapped_key: string}
+     */
+    public function encryptChunks(iterable $chunks, string $destination, int $companyId, string $storagePath): array
+    {
+        $keyId = $this->keys->activeKeyId();
+        $chunkSize = $this->chunkSize();
+        $header = self::MAGIC.chr(self::VERSION).pack('N', $chunkSize).random_bytes(8);
+        $context = $this->context($companyId, $storagePath);
+        $out = @fopen($destination, 'xb');
+
+        if ($out === false) {
+            throw new RuntimeException('Chiffrement : fichier source ou destination inaccessible.');
+        }
+
+        $dek = random_bytes(32);
+
+        try {
             $this->write($out, $header);
             $index = 0;
-            $current = $this->readFull($in, $chunkSize);
+            $buffer = '';
 
-            while (true) {
-                $next = $this->readFull($in, $chunkSize);
-                $final = $next === '';
-                $tag = '';
-                $cipher = openssl_encrypt($current, self::CIPHER, $dek, OPENSSL_RAW_DATA, $this->nonce($header, $index), $tag,
-                    $this->aad($header, $index, $final, $context), self::TAG_LENGTH);
+            foreach ($chunks as $chunk) {
+                $buffer .= $chunk;
 
-                if ($cipher === false) {
-                    throw new RuntimeException('Chiffrement : échec d\'OpenSSL.');
+                // Un bloc n'est écrit que si d'autres octets le suivent : le dernier reste en attente.
+                while (strlen($buffer) > $chunkSize) {
+                    $this->write($out, $this->seal(substr($buffer, 0, $chunkSize), $dek, $header, $index++, false, $context));
+                    $buffer = substr($buffer, $chunkSize);
                 }
-
-                $this->write($out, $cipher.$tag);
-
-                if ($final) {
-                    break;
-                }
-
-                $current = $next;
-                $index++;
             }
+
+            $this->write($out, $this->seal($buffer, $dek, $header, $index, true, $context));
+
             if (! fflush($out)) {
                 throw new RuntimeException('Chiffrement : écriture du fichier chiffré incomplète.');
             }
+
+            $wrapped = $this->wrap($dek, $keyId, $companyId);
         } finally {
-            fclose($in);
             fclose($out);
+            sodium_memzero($dek);
         }
 
-        $wrapped = $this->wrap($dek, $keyId, $companyId);
-        sodium_memzero($dek);
-
         return ['key_id' => $keyId, 'wrapped_key' => $wrapped];
+    }
+
+    private function seal(string $plain, string $dek, string $header, int $index, bool $final, string $context): string
+    {
+        $tag = '';
+        $cipher = openssl_encrypt($plain, self::CIPHER, $dek, OPENSSL_RAW_DATA, $this->nonce($header, $index), $tag,
+            $this->aad($header, $index, $final, $context), self::TAG_LENGTH);
+
+        if ($cipher === false) {
+            throw new RuntimeException('Chiffrement : échec d\'OpenSSL.');
+        }
+
+        return $cipher.$tag;
+    }
+
+    /**
+     * @param  resource  $handle
+     * @return \Generator<int, string>
+     */
+    private function fileChunks($handle): \Generator
+    {
+        while (($chunk = $this->readFull($handle, $this->chunkSize())) !== '') {
+            yield $chunk;
+        }
     }
 
     /**
@@ -107,6 +140,24 @@ class DocumentCipher
      * @throws DocumentIntegrityException
      */
     public function decryptFile(string $path, string $keyId, string $wrappedKey, int $companyId, string $storagePath, ?callable $emit, ?int $maxBlocks = null): void
+    {
+        foreach ($this->decryptChunks($path, $keyId, $wrappedKey, $companyId, $storagePath, $maxBlocks) as $plain) {
+            if ($emit !== null) {
+                $emit($plain);
+            }
+        }
+    }
+
+    /**
+     * Même déchiffrement, sous forme de générateur (ZIP en flux, restauration de version) : le
+     * consommateur tire les blocs vérifiés un à un. Le fichier est refermé et la clé effacée dès que
+     * le générateur est terminé ou abandonné.
+     *
+     * @return \Generator<int, string>
+     *
+     * @throws DocumentIntegrityException
+     */
+    public function decryptChunks(string $path, string $keyId, string $wrappedKey, int $companyId, string $storagePath, ?int $maxBlocks = null): \Generator
     {
         $in = @fopen($path, 'rb');
 
@@ -148,9 +199,7 @@ class DocumentCipher
                         throw new DocumentIntegrityException('Bloc chiffré altéré, déplacé ou clé incorrecte.');
                     }
 
-                    if ($emit !== null) {
-                        $emit($plain);
-                    }
+                    yield $plain;
 
                     $index++;
 
@@ -188,9 +237,20 @@ class DocumentCipher
      */
     public function contentHmac(string $path, int $companyId): string
     {
-        $key = hash_hkdf('sha256', $this->keys->indexKey(), 32, 'ged-document-index|company:'.$companyId);
+        return (string) hash_hmac_file('sha256', $path, $this->indexKey($companyId));
+    }
 
-        return (string) hash_hmac_file('sha256', $path, $key);
+    /**
+     * Empreinte calculée au fil d'un flux (restauration de version, sans fichier en clair).
+     */
+    public function contentHmacContext(int $companyId): \HashContext
+    {
+        return hash_init('sha256', HASH_HMAC, $this->indexKey($companyId));
+    }
+
+    private function indexKey(int $companyId): string
+    {
+        return hash_hkdf('sha256', $this->keys->indexKey(), 32, 'ged-document-index|company:'.$companyId);
     }
 
     private function wrap(string $dek, string $keyId, int $companyId): string

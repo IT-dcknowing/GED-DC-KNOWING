@@ -89,6 +89,8 @@ class ExplorerController extends Controller
                 'max_level' => $data['space'] === 'cabinet' ? DocumentTree::CABINET_MAX_LEVEL : DocumentTree::CLIENT_MAX_LEVEL,
                 'can_upload' => $user->checkPermissionTo(PermissionName::DocumentsUpload->value),
                 'can_manage_folders' => $canManage,
+                // Décision D1 : nouvelle rubrique de premier niveau dans l'Espace Cabinet.
+                'can_add_rubric' => $data['space'] === 'cabinet' && $canManage && ! $user->isPlatformAccount(),
             ],
         ]);
     }

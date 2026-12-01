@@ -94,6 +94,29 @@ class NotificationService
     }
 
     /**
+     * Quota de stockage (décision B4) : alerte d'exploitation aux Responsables GED et aux
+     * Administrateurs de compagnie (settings.documentary), auteur du dépôt compris, sans interrupteur.
+     */
+    public function storageAlert(int $companyId, User $actor, int $percent, string $used, string $quota): void
+    {
+        $this->safely(function () use ($companyId, $percent, $used, $quota) {
+            $recipients = $this->companyUsers($companyId)->permission(PermissionName::SettingsDocumentary->value)->get();
+
+            foreach ($recipients as $user) {
+                UserNotification::create([
+                    'company_id' => $companyId,
+                    'user_id' => $user->id,
+                    'kind' => 'storage.alert',
+                    'icon' => 'hard-drive',
+                    'text' => 'Espace de stockage utilisé à '.$percent.' % ('.$used.' sur '.$quota.'). Au-delà du quota, les dépôts seront refusés.',
+                    'link' => '/parametres',
+                    'created_at' => now(),
+                ]);
+            }
+        });
+    }
+
+    /**
      * Notification directe (synthèse hebdomadaire), sans auteur.
      */
     public function digest(User $user, string $text): void

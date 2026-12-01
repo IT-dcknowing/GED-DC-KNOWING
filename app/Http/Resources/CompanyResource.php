@@ -28,6 +28,9 @@ class CompanyResource extends JsonResource
             'phone' => $this->phone,
             'email' => $this->email,
             'is_active' => (bool) $this->is_active,
+            // Quota de stockage (décision B4) : Go, vide pour illimité ; espace utilisé en octets (taille en clair).
+            'storage_quota_gb' => $this->storage_quota_gb,
+            'storage_used_bytes' => (int) ($this->storage_used_bytes ?? 0),
             'logo_url' => $this->logoUrl(),
             'users_count' => $this->whenCounted('users'),
             'administrators' => $this->whenLoaded('administrators', fn () => $this->administrators->map(fn ($user) => [

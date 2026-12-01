@@ -21,6 +21,8 @@ final class CompanyFields
             'address' => ['nullable', 'string', 'max:255'],
             'phone' => ['nullable', 'string', 'max:40'],
             'email' => ['nullable', 'string', 'email', 'max:255'],
+            // Quota de stockage en Go (décision B4) ; vide : illimité.
+            'storage_quota_gb' => ['nullable', 'integer', 'min:1', 'max:100000'],
         ];
     }
 
@@ -35,6 +37,9 @@ final class CompanyFields
             'name.max' => 'Le nom ne peut pas dépasser 160 caractères.',
             'name.unique' => 'Une compagnie porte déjà ce nom.',
             'email.email' => 'Cette adresse e-mail n\'est pas valide.',
+            'storage_quota_gb.integer' => 'Le quota s\'exprime en gigaoctets entiers.',
+            'storage_quota_gb.min' => 'Le quota doit être d\'au moins 1 Go (laissez vide pour illimité).',
+            'storage_quota_gb.max' => 'Le quota ne peut pas dépasser 100 000 Go.',
         ];
     }
 }

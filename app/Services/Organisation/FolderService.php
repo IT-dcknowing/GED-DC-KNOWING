@@ -189,6 +189,50 @@ class FolderService
     }
 
     /**
+     * Nouvelle rubrique de premier niveau dans l'Espace Cabinet (décisions D1 à D3 du 01/12/2026) :
+     * visible par toute la compagnie, numérotée après les rubriques existantes ; elle reçoit des
+     * documents et des sous-dossiers, et se renomme, se déplace ou se supprime (vide) comme tout
+     * dossier ajouté.
+     */
+    public function createCabinetRubric(int $companyId, string $name, User $actor): Folder
+    {
+        $name = $this->cleanName($name);
+        $roots = $this->folders($companyId)->where('space', 'cabinet')->whereNull('parent_id')->get(['name', 'code', 'position']);
+
+        if ($roots->contains(fn (Folder $root) => mb_strtolower($root->name) === mb_strtolower($name))) {
+            throw ValidationException::withMessages(['name' => 'Une rubrique de l\'Espace Cabinet porte déjà ce nom.']);
+        }
+
+        $folder = $this->store([
+            'company_id' => $companyId,
+            'space' => 'cabinet',
+            'parent_id' => null,
+            'client_id' => null,
+            'name' => $name,
+            'code' => str_pad((string) (((int) $roots->map(fn (Folder $r) => (int) $r->code)->max()) + 1), 2, '0', STR_PAD_LEFT),
+            'path' => self::CABINET_ROOT.'/'.$name,
+            'depth' => 1,
+            'level' => 1,
+            'kind' => FolderKind::Free,
+            'model_key' => null,
+            'client_visible' => false,
+            // Décision D3 : visible par toute la compagnie (aucune permission d'espace).
+            'permission' => null,
+            'position' => ((int) $roots->max('position')) + 1,
+            'is_system' => false,
+            'created_by' => $actor->id,
+        ]);
+
+        $this->audit->log(AuditEvent::FolderCreated, true, details: [
+            'folder' => $folder->auditReference(),
+            'parent' => null,
+            'space' => 'cabinet',
+        ], actor: $actor);
+
+        return $folder;
+    }
+
+    /**
      * Renomme un dossier du modèle (pour ce client seulement) ou un dossier ajouté.
      */
     public function rename(Folder $folder, string $name, User $actor): Folder

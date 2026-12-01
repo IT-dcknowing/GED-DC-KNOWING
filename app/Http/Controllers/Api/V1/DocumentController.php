@@ -232,6 +232,33 @@ class DocumentController extends Controller
     }
 
     /**
+     * Restauration d'une ancienne version (étape 2, décision B3) : copie re-chiffrée en nouvelle
+     * version, même droit qu'une nouvelle version, commentaire facultatif.
+     */
+    public function restoreVersion(Request $request, Document $document, int $version): JsonResponse
+    {
+        Gate::authorize('addVersion', $document);
+        $data = $request->validate(['comment' => ['nullable', 'string', 'max:300']]);
+        $item = $document->versions()->whereKey($version)->firstOrFail();
+
+        try {
+            $document = $this->documents->restoreVersion($document, $item, $data['comment'] ?? null, $request->user());
+        } catch (DocumentIntegrityException $e) {
+            $this->documents->logIntegrityFailure($document, $item, $request->user(), $e->getMessage());
+
+            return response()->json([
+                'message' => 'Le fichier de cette version est illisible ou a été altéré : il ne peut pas être restauré.',
+                'code' => 'FILE_INTEGRITY',
+            ], 409);
+        }
+
+        return response()->json([
+            'data' => new DocumentResource($document->load(['client', 'type', 'depositor', 'currentVersion'])),
+            'message' => 'Version '.$item->version_number.' restaurée en version '.$document->versions_count.'.',
+        ], 201);
+    }
+
+    /**
      * Téléchargement d'une version de l'historique (documents.download, journalisé).
      */
     public function downloadVersion(Request $request, Document $document, int $version): StreamedResponse|JsonResponse

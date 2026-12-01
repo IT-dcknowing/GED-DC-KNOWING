@@ -33,6 +33,7 @@ class CompanyController extends Controller
 
         $companies = Company::query()
             ->withCount('users')
+            ->withSum('documentVersions as storage_used_bytes', 'size_bytes')
             ->with('administrators:id,name,email,is_active,company_id')
             ->when($filters['search'] ?? null, function ($q, $search) {
                 $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search).'%';
@@ -50,14 +51,14 @@ class CompanyController extends Controller
 
     public function show(Company $company): CompanyResource
     {
-        return new CompanyResource($company->loadCount('users')->load(['administrators', 'creator:id,name']));
+        return new CompanyResource($company->loadCount('users')->loadSum('documentVersions as storage_used_bytes', 'size_bytes')->load(['administrators', 'creator:id,name']));
     }
 
     public function store(StoreCompanyRequest $request): JsonResponse
     {
         $company = $this->companies->create($request->validated(), $request->user());
 
-        return (new CompanyResource($company->loadCount('users')->load(['administrators', 'creator:id,name'])))
+        return (new CompanyResource($company->loadCount('users')->loadSum('documentVersions as storage_used_bytes', 'size_bytes')->load(['administrators', 'creator:id,name'])))
             ->additional(['message' => 'Compagnie créée, avec son arborescence et ses référentiels documentaires.'])
             ->response()
             ->setStatusCode(201);
@@ -67,14 +68,14 @@ class CompanyController extends Controller
     {
         $company = $this->companies->update($company, $request->validated(), $request->user());
 
-        return new CompanyResource($company->loadCount('users')->load(['administrators', 'creator:id,name']));
+        return new CompanyResource($company->loadCount('users')->loadSum('documentVersions as storage_used_bytes', 'size_bytes')->load(['administrators', 'creator:id,name']));
     }
 
     public function deactivate(Request $request, Company $company): CompanyResource
     {
         $company = $this->companies->deactivate($company, $request->user());
 
-        return (new CompanyResource($company->loadCount('users')->load('administrators')))
+        return (new CompanyResource($company->loadCount('users')->loadSum('documentVersions as storage_used_bytes', 'size_bytes')->load('administrators')))
             ->additional(['message' => 'Compagnie désactivée. Ses comptes ne peuvent plus se connecter.']);
     }
 
@@ -82,7 +83,7 @@ class CompanyController extends Controller
     {
         $company = $this->companies->activate($company, $request->user());
 
-        return (new CompanyResource($company->loadCount('users')->load('administrators')))
+        return (new CompanyResource($company->loadCount('users')->loadSum('documentVersions as storage_used_bytes', 'size_bytes')->load('administrators')))
             ->additional(['message' => 'Compagnie réactivée.']);
     }
 

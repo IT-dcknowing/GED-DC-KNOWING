@@ -21,7 +21,7 @@ use Illuminate\Support\Str;
  */
 class CompanyService
 {
-    private const EDITABLE = ['name', 'rccm', 'dfe', 'address', 'phone', 'email'];
+    private const EDITABLE = ['name', 'rccm', 'dfe', 'address', 'phone', 'email', 'storage_quota_gb'];
 
     public function __construct(
         private readonly AuditLogger $audit,

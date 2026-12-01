@@ -30,7 +30,9 @@ class StoreFolderRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'parent_id' => ['required', 'integer', 'exists:folders,id'],
+            // Sans parent : rubrique de premier niveau de l'Espace Cabinet (space=cabinet, décision D1).
+            'parent_id' => ['required_unless:space,cabinet', 'nullable', 'integer', 'exists:folders,id'],
+            'space' => ['nullable', 'in:cabinet'],
             'name' => ['required', 'string', 'min:1', 'max:120', 'not_regex:/[\/\\\\]/', 'not_regex:/[\x00-\x1F\x7F]/'],
         ];
     }
@@ -41,7 +43,7 @@ class StoreFolderRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'parent_id.required' => 'Sélectionnez le dossier parent.',
+            'parent_id.required_unless' => 'Sélectionnez le dossier parent.',
             'parent_id.exists' => 'Ce dossier parent n\'existe pas.',
             'name.required' => 'Saisissez le nom du dossier.',
             'name.max' => 'Le nom du dossier ne peut pas dépasser 120 caractères.',

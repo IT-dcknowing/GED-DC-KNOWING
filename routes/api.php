@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\V1\CompanyController;
 use App\Http\Controllers\Api\V1\CompanyLogoController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\DepartmentController;
+use App\Http\Controllers\Api\V1\BulkDocumentController;
 use App\Http\Controllers\Api\V1\DocumentController;
 use App\Http\Controllers\Api\V1\DocumentTypeController;
 use App\Http\Controllers\Api\V1\ExerciseController;
@@ -124,6 +125,15 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::get('/trash', [ExplorerController::class, 'trash'])->name('trash');
         });
 
+        // Étape 2 (B1, B2) : actions groupées, déclarées avant /documents/{document} (« bulk » n'est pas un document).
+        Route::prefix('documents/bulk')->name('documents.bulk.')->group(function () {
+            Route::post('/trash', [BulkDocumentController::class, 'trash'])->name('trash');
+            Route::post('/move', [BulkDocumentController::class, 'move'])->name('move');
+            Route::post('/submit', [BulkDocumentController::class, 'submit'])->name('submit');
+            Route::post('/zip-check', [BulkDocumentController::class, 'zipCheck'])->name('zip-check');
+            Route::get('/zip', [BulkDocumentController::class, 'zip'])->middleware('throttle:document-files')->name('zip');
+        });
+
         Route::post('/documents', [DocumentController::class, 'store'])->name('documents.store');
         Route::get('/documents/{document}', [DocumentController::class, 'show'])->name('documents.show');
         Route::get('/documents/{document}/preview', [DocumentController::class, 'preview'])->middleware('throttle:document-files')->name('documents.preview');
@@ -158,6 +168,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('/documents/{document}/versions', [DocumentController::class, 'versions'])->name('documents.versions');
         Route::post('/documents/{document}/versions', [DocumentController::class, 'addVersion'])->name('documents.versions.store');
         Route::get('/documents/{document}/versions/{version}/download', [DocumentController::class, 'downloadVersion'])->whereNumber('version')->middleware('throttle:document-files')->name('documents.versions.download');
+        // Étape 2 (B3) : restauration d'une ancienne version en nouvelle version.
+        Route::post('/documents/{document}/versions/{version}/restore', [DocumentController::class, 'restoreVersion'])->whereNumber('version')->name('documents.versions.restore');
         // Lot 3.6 : suppression logique et restauration depuis la corbeille (documents.delete).
         Route::delete('/documents/{document}', [DocumentController::class, 'destroy'])->name('documents.destroy');
         Route::post('/documents/{id}/restore', [DocumentController::class, 'restore'])->whereNumber('id')->name('documents.restore');

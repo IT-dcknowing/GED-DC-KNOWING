@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * La table garde son nom d'origine `compagnies`. Une compagnie n'est jamais supprimée :
  * elle est désactivée, ce qui bloque la connexion de ses comptes.
  */
-#[Fillable(['name', 'slug', 'code', 'logo_path', 'coordinates', 'rccm', 'dfe', 'address', 'phone', 'email', 'is_active'])]
+#[Fillable(['name', 'slug', 'code', 'logo_path', 'coordinates', 'rccm', 'dfe', 'address', 'phone', 'email', 'is_active', 'storage_quota_gb'])]
 class Company extends Model
 {
     use HasFactory;
@@ -26,7 +26,7 @@ class Company extends Model
      */
     protected function casts(): array
     {
-        return ['is_active' => 'boolean'];
+        return ['is_active' => 'boolean', 'storage_quota_gb' => 'integer'];
     }
 
     /**
@@ -61,6 +61,16 @@ class Company extends Model
     public function clients(): HasMany
     {
         return $this->hasMany(Client::class);
+    }
+
+    /**
+     * Versions de documents de la compagnie (quota de stockage, décision B4).
+     *
+     * @return HasMany<DocumentVersion, $this>
+     */
+    public function documentVersions(): HasMany
+    {
+        return $this->hasMany(DocumentVersion::class);
     }
 
     /**

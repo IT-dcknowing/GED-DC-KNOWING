@@ -12,6 +12,7 @@ use App\Models\DocumentType;
 use App\Models\User;
 use App\Services\Organisation\CompanySettingsService;
 use App\Services\Organisation\DocumentStorageService;
+use App\Services\Organisation\StorageQuotaService;
 use App\Services\Security\AuditLogger;
 use App\Support\DocumentTree;
 use Illuminate\Http\JsonResponse;
@@ -32,6 +33,7 @@ class SettingsController extends Controller
     public function __construct(
         private readonly CompanySettingsService $settings,
         private readonly AuditLogger $audit,
+        private readonly StorageQuotaService $quota,
     ) {}
 
     public function show(Request $request): JsonResponse
@@ -57,6 +59,8 @@ class SettingsController extends Controller
                 'refused' => self::REFUSED,
                 'antivirus' => 'Analyse ClamAV prévue en production ; en local, les fichiers sont marqués « Non analysé ».',
             ],
+            // Quota de stockage (décision B4) : espace utilisé en clair, quota fixé par la plateforme.
+            'storage' => $this->quota->summary((int) $user->company_id),
             'departments' => Department::query()->where('is_active', true)->with('manager:id,name')->withCount('clients')->orderBy('name')->get()
                 ->map(fn (Department $d) => ['id' => $d->id, 'code' => $d->code, 'name' => $d->name, 'manager' => $d->manager?->name, 'clients' => (int) $d->clients_count]),
         ]);

@@ -73,6 +73,22 @@ class FolderController extends Controller
 
     public function store(StoreFolderRequest $request): JsonResponse
     {
+        // Rubrique de premier niveau de l'Espace Cabinet (décisions D1 à D3 du 01/12/2026).
+        if (! $request->filled('parent_id')) {
+            $user = $request->user();
+
+            if ($user->isPlatformAccount() || ! Folder::query()->visibleTo($user)->where('space', 'cabinet')->exists()) {
+                throw new \Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException('Vous n\'avez pas accès à l\'Espace Cabinet.');
+            }
+
+            $folder = $this->folders->createCabinetRubric((int) $user->company_id, (string) $request->input('name'), $user);
+
+            return (new FolderResource($folder))
+                ->additional(['message' => 'Rubrique créée.'])
+                ->response()
+                ->setStatusCode(201);
+        }
+
         $parent = Folder::findOrFail($request->integer('parent_id'));
 
         Gate::authorize('create', [$parent]);

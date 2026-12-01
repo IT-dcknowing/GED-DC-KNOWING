@@ -109,11 +109,27 @@ class DocumentStorageService
      */
     public function stream(DocumentVersion $version, ?callable $emit, ?int $maxBlocks = null): void
     {
+        foreach ($this->chunks($version, $maxBlocks) as $chunk) {
+            if ($emit !== null) {
+                $emit($chunk);
+            }
+        }
+    }
+
+    /**
+     * Contenu en clair sous forme de générateur (ZIP en flux, restauration de version).
+     *
+     * @return \Generator<int, string>
+     *
+     * @throws DocumentIntegrityException
+     */
+    public function chunks(DocumentVersion $version, ?int $maxBlocks = null): \Generator
+    {
         $path = Storage::disk(self::DISK)->path($version->storage_path);
         $companyId = (int) ($version->company_id ?? $version->document?->company_id);
 
         if ($version->isEncrypted()) {
-            $this->cipher->decryptFile($path, (string) $version->key_id, (string) $version->wrapped_key, $companyId, $version->storage_path, $emit, $maxBlocks);
+            yield from $this->cipher->decryptChunks($path, (string) $version->key_id, (string) $version->wrapped_key, $companyId, $version->storage_path, $maxBlocks);
 
             return;
         }
@@ -130,9 +146,9 @@ class DocumentStorageService
                 if ($chunk === false || $chunk === '') {
                     break;
                 }
-                if ($emit !== null) {
-                    $emit($chunk);
-                }
+
+                yield $chunk;
+
                 if ($maxBlocks !== null && ++$blocks >= $maxBlocks) {
                     break;
                 }
@@ -140,6 +156,59 @@ class DocumentStorageService
         } finally {
             fclose($in);
         }
+    }
+
+    /**
+     * Copie re-chiffrée d'une version existante (restauration, décision B3) : le contenu déchiffré
+     * passe directement dans un nouveau fichier chiffré (nouvelle clé de fichier), sans copie en
+     * clair sur le disque. L'empreinte et la taille sont recalculées au passage.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws DocumentIntegrityException
+     */
+    public function storeCopy(DocumentVersion $source, int $companyId): array
+    {
+        $path = 'documents/'.$companyId.'/'.Str::uuid()->toString().'.gedenc';
+        $disk = Storage::disk(self::DISK);
+        $disk->makeDirectory('documents/'.$companyId);
+        $hmac = $this->cipher->contentHmacContext($companyId);
+        $size = 0;
+
+        $plain = (function () use ($source, $hmac, &$size) {
+            foreach ($this->chunks($source) as $chunk) {
+                hash_update($hmac, $chunk);
+                $size += strlen($chunk);
+
+                yield $chunk;
+            }
+        })();
+
+        try {
+            $keys = $this->cipher->encryptChunks($plain, $disk->path($path), $companyId, $path);
+
+            if ($size !== (int) $source->size_bytes) {
+                throw new DocumentIntegrityException('Taille restituée différente de la taille enregistrée.');
+            }
+        } catch (\Throwable $e) {
+            $disk->delete($path);
+
+            throw $e;
+        }
+
+        return [
+            'company_id' => $companyId,
+            'storage_path' => $path,
+            'original_name' => $source->original_name,
+            'mime_type' => $source->mime_type,
+            'extension' => $source->extension,
+            'size_bytes' => $size,
+            'sha256' => null,
+            'content_hmac' => hash_final($hmac),
+            'encryption' => DocumentCipher::FORMAT,
+            'key_id' => $keys['key_id'],
+            'wrapped_key' => $keys['wrapped_key'],
+        ];
     }
 
     /** Chemin sur le disque (commandes de migration et de vérification uniquement). */

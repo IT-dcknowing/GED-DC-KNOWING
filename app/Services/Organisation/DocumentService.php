@@ -37,6 +37,7 @@ class DocumentService
         private readonly CompanySettingsService $settings,
         private readonly NotificationService $notifications,
         private readonly DocumentCipher $cipher,
+        private readonly StorageQuotaService $quota,
     ) {}
 
     /**
@@ -110,6 +111,9 @@ class DocumentService
             $this->storage->check($file, $maxBytes);
             $this->ensureNotDuplicate($folder, (string) $file->getRealPath());
         }
+
+        // Quota de stockage de la compagnie (décision B4) : le lot entier doit tenir.
+        $usedBefore = $this->quota->ensureRoom((int) $folder->company_id, (int) collect($files)->sum(fn (UploadedFile $f) => (int) $f->getSize()), 'files');
 
         $documents = [];
 
@@ -188,6 +192,8 @@ class DocumentService
             }
         }
 
+        $this->quota->afterGrowth((int) $folder->company_id, $usedBefore, $actor);
+
         return $documents;
     }
 
@@ -226,10 +232,62 @@ class DocumentService
             throw ValidationException::withMessages(['file' => collect($e->errors())->flatten()->first()]);
         }
 
+        $usedBefore = $this->quota->ensureRoom((int) $document->company_id, (int) $file->getSize(), 'file');
         $stored = $this->storage->store($file, (int) $document->company_id);
 
+        $document = $this->recordVersion($document, $folder, $stored, mb_substr(trim($note), 0, 500), $actor, AuditEvent::DocumentVersionAdded);
+        $this->quota->afterGrowth((int) $document->company_id, $usedBefore, $actor);
+
+        return $document;
+    }
+
+    /**
+     * Restauration d'une ancienne version (étape 2, décision B3) : la version k est copiée,
+     * re-chiffrée, en nouvelle version n+1 ; l'historique reste intact. Mêmes contrôles qu'une
+     * nouvelle version (exercice clôturé, accès en consultation, quota) ; un document du circuit
+     * repasse En attente (V8).
+     */
+    public function restoreVersion(Document $document, DocumentVersion $version, ?string $comment, User $actor): Document
+    {
+        $folder = $document->folder;
+
+        if ($folder->is_read_only) {
+            throw ValidationException::withMessages(['version' => 'Le document est dans un exercice clôturé : aucune restauration n\'est possible.']);
+        }
+
+        if (! PerimeterService::canWrite($actor, $folder)) {
+            throw ValidationException::withMessages(['version' => 'Votre accès à ce dossier est en consultation seule : aucune restauration n\'est possible.']);
+        }
+
+        $current = $document->currentVersion;
+
+        if ($version->id === $current?->id) {
+            throw ValidationException::withMessages(['version' => 'Cette version est déjà la version courante.']);
+        }
+
+        if ($current?->content_hmac !== null && $version->content_hmac !== null && hash_equals($current->content_hmac, $version->content_hmac)) {
+            throw ValidationException::withMessages(['version' => 'Le contenu de cette version est identique à la version courante.']);
+        }
+
+        $usedBefore = $this->quota->ensureRoom((int) $document->company_id, (int) $version->size_bytes, 'version');
+        $stored = $this->storage->storeCopy($version->setRelation('document', $document), (int) $document->company_id);
+
+        $note = 'Restauration de la version '.$version->version_number.(filled($comment) ? ' : '.trim((string) $comment) : '');
+        $document = $this->recordVersion($document, $folder, $stored, mb_substr($note, 0, 500), $actor, AuditEvent::DocumentVersionRestored, $version->version_number);
+        $this->quota->afterGrowth((int) $document->company_id, $usedBefore, $actor);
+
+        return $document;
+    }
+
+    /**
+     * Enregistre une version déjà chiffrée sur le disque (nouvelle version ou restauration).
+     *
+     * @param  array<string, mixed>  $stored
+     */
+    private function recordVersion(Document $document, Folder $folder, array $stored, string $note, User $actor, AuditEvent $event, ?int $restoredFrom = null): Document
+    {
         try {
-            return DB::transaction(function () use ($document, $folder, $note, $stored, $actor) {
+            return DB::transaction(function () use ($document, $folder, $note, $stored, $actor, $event, $restoredFrom) {
                 // Verrou : deux envois simultanés ne prennent pas le même numéro de version.
                 $locked = Document::query()->lockForUpdate()->findOrFail($document->id);
                 $number = (int) DocumentVersion::query()->where('document_id', $locked->id)->max('version_number') + 1;
@@ -260,12 +318,13 @@ class DocumentService
                 // Document du circuit (rejeté, validé...) : la nouvelle version repasse En attente.
                 $this->validation->resubmitAfterNewVersion($locked, $actor);
 
-                $this->audit->log(AuditEvent::DocumentVersionAdded, true, details: [
+                $this->audit->log($event, true, details: array_filter([
                     'document' => $locked->auditReference(),
                     'version' => $number,
+                    'restored_from' => $restoredFrom,
                     'note' => $version->note,
                     'size_bytes' => $stored['size_bytes'],
-                ], actor: $actor);
+                ], fn ($value) => $value !== null), actor: $actor);
 
                 return $locked;
             });
@@ -294,14 +353,18 @@ class DocumentService
 
         $this->ensureWritable($destination, $actor);
 
-        $document->forceFill(['folder_id' => $destination->id])->save();
+        // Règle X4 : un nom déjà présent dans le dossier de destination prend le suffixe « -2 ».
+        $previousName = $document->stored_name;
+        $name = $this->uniqueName($destination, $previousName, $document->id);
+        $document->forceFill(['folder_id' => $destination->id, 'stored_name' => $name])->save();
 
-        $this->audit->log(AuditEvent::DocumentMoved, true, details: [
+        $this->audit->log(AuditEvent::DocumentMoved, true, details: array_filter([
             'document' => $document->auditReference(),
             'from' => $source->auditReference(),
             'to' => $destination->auditReference(),
+            'renamed_from' => $name !== $previousName ? $previousName : null,
             'reason' => filled($reason) ? mb_substr((string) $reason, 0, 300) : null,
-        ], actor: $actor);
+        ], fn ($value) => $value !== null), actor: $actor);
 
         return $document->fresh();
     }

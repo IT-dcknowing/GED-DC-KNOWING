@@ -44,6 +44,9 @@ enum AuditEvent: string
     case FolderDeleted = 'admin.folder.deleted';
     case DocumentDeposited = 'document.deposited';
     case DocumentVersionAdded = 'document.version_added';
+    case DocumentVersionRestored = 'document.version_restored';
+    case DocumentsBulkAction = 'document.bulk_action';
+    case DocumentsZipDownloaded = 'document.zip_downloaded';
     case DocumentMoved = 'document.moved';
     case DocumentViewed = 'document.viewed';
     case DocumentDownloaded = 'document.downloaded';
@@ -114,6 +117,9 @@ enum AuditEvent: string
             self::FolderDeleted => 'Suppression de dossier',
             self::DocumentDeposited => 'Dépôt de document',
             self::DocumentVersionAdded => 'Nouvelle version de document',
+            self::DocumentVersionRestored => 'Restauration d\'une ancienne version',
+            self::DocumentsBulkAction => 'Action groupée sur des documents',
+            self::DocumentsZipDownloaded => 'Téléchargement groupé (ZIP)',
             self::DocumentMoved => 'Déplacement de document',
             self::DocumentViewed => 'Consultation de document',
             self::DocumentDownloaded => 'Téléchargement de document',
