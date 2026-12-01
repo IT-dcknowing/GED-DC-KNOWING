@@ -6,7 +6,7 @@ Fichiers concernés, tous dans `docs/postman/` :
 
 | Fichier | Rôle |
 |---------|------|
-| `GED-DC-KNOWING-API.postman_collection.json` | Collection : 302 requêtes et leurs tests automatiques |
+| `GED-DC-KNOWING-API.postman_collection.json` | Collection : 449 requêtes et leurs tests automatiques |
 | `GED-DC-KNOWING-LOCAL.postman_environment.json` | Environnement local : adresse du backend, comptes de test |
 | `scripts/build-collection.mjs` | Source de la collection et de l'environnement (voir section 13) |
 | `GUIDE-TESTS-API.md` | Ce guide |
@@ -62,6 +62,8 @@ FRONTEND_URL=http://localhost:5173
 # Les e-mails sont écrits dans storage/logs/laravel.log au lieu d'être envoyés
 MAIL_MAILER=log
 ```
+
+Le dépôt de documents exige aussi les clés de chiffrement des documents (`GED_DOCUMENT_KEYS`, `GED_DOCUMENT_ACTIVE_KEY`, `GED_DOCUMENT_INDEX_KEY`). Générez-les avec `php artisan ged:keys-generate` (procédure : `docs/conception/CHIFFREMENT_DOCUMENTS.md`). Sans elles, les dépôts échouent en erreur 500 avec un message explicite dans `storage/logs/laravel.log`.
 
 `APP_ENV` doit valoir `local`, sinon le seeder des comptes de test refusera de s'exécuter.
 
@@ -191,6 +193,20 @@ Le dossier **TABLEAU DE BORD (étape E)** lit le tableau de bord avec un collabo
 
 Le dossier **EXPLORATEUR DOCUMENTAIRE** lit l'arborescence de l'Espace Cabinet et les types du dépôt guidé avec le Responsable GED, dépose un modèle de document dans « Modèles » (fichier `fixtures/document-test.pdf`, nom calculé vérifié), l'affiche dans la visionneuse, le télécharge, le place dans la corbeille puis le restaure, lui ajoute une nouvelle version (fichier `fixtures/document-version-test.pdf`, note obligatoire vérifiée), lit l'historique et télécharge la version 1, vérifie le refus d'une page HTML et le refus de suppression pour le collaborateur, puis contrôle que le collaborateur ne voit pas les rubriques restreintes et que le compte de la plateforme n'a aucun accès. À partir de la deuxième exécution, le dépôt et la nouvelle version sont refusés comme doublons (réponse attendue). **Lancez la collection depuis le dossier `docs/postman`.**
 
+Le dossier **JOURNAL D'ACTIVITÉ** se connecte avec le Directeur, lit les listes des filtres, filtre les connexions, vérifie le refus d'une période incohérente, exporte le journal en CSV et contrôle que l'export est lui-même inscrit au journal, puis vérifie que l'export est refusé au collaborateur.
+
+Le dossier **VALIDATIONS** crée un client de test suivi par le département de test (préfixe POSTMAN, effacé à la remise à zéro), fait déposer par le collaborateur une déclaration de TVA soumise et une déclaration de retenues gardée en brouillon puis soumise, vérifie que le collaborateur ne peut pas valider, puis le responsable du département prend en charge, voit refuser un motif trop court, rejette avec motif et valide le second document ; le collaborateur corrige enfin le document rejeté par une nouvelle version qui repasse en attente.
+
+Le dossier **ARCHIVES** crée un client de test, ouvre son exercice de l'année précédente, vérifie qu'un exercice actif ne peut pas être proposé, le clôture et le propose à l'archivage avec le Responsable GED, qui ne peut pas confirmer sa propre proposition ; le Directeur refuse avec motif, le Responsable GED propose à nouveau, le Directeur confirme, voit refuser un motif de réouverture trop court puis rouvre l'exercice, et le journal est contrôlé.
+
+Le dossier **DOSSIERS PERMANENTS** vérifie avec le Responsable GED la portée du rôle dans le profil, la liste des dossiers permanents (rubriques 01 à 06 et leur nombre de documents), la recherche par code et le filtre des clients inactifs, puis le refus d'accès pour le compte de la plateforme.
+
+Le dossier **PARAMÈTRES** lit la vue d'ensemble avec le Responsable GED, vérifie le refus d'une taille non admise et des notifications (réservées à l'Administrateur), enregistre puis rétablit les réglages de dépôt, teste la règle de nommage, refuse un code de type contenant « _ », crée une fois le type PM-TEST puis le désactive et vérifie qu'il disparaît du dépôt guidé, renomme une catégorie puis rétablit son nom, et fait régler puis rétablir une notification par l'Administrateur.
+
+Le dossier **EN-TÊTE** vérifie la recherche globale (clients de test, rubrique TVA, refus d'une recherche trop courte), les notifications du responsable du département (à lancer après « VALIDATIONS » pour en avoir), « Tout marquer comme lu », puis l'absence de résultat pour le compte de la plateforme.
+
+Le dossier **MÉTADONNÉES, VERROU ET PÉRIMÈTRE** crée deux clients de test (l'un dans le département de test, l'autre dans un département PM- créé pour l'occasion), modifie les métadonnées d'une facture (nom recalculé), fait valider une déclaration de TVA puis vérifie que son valideur peut la modifier mais pas la supprimer, que le Responsable GED doit donner un motif pour la mettre à la corbeille, puis attribue au collaborateur un accès « consultation » sur le client de l'autre département (visible, dépôt refusé) et le retire.
+
 ## 8. Importer l'environnement
 
 **Import** du fichier `docs/postman/GED-DC-KNOWING-LOCAL.postman_environment.json`, puis sélectionnez l'environnement **GED-DC-KNOWING-LOCAL** en haut à droite de Postman.
@@ -315,6 +331,9 @@ Les contrôles du journal d'audit vérifient en plus que l'entrée trouvée date
 | 02.6 ou 08.1 en échec avec « mot de passe incorrect » | Le mot de passe du compte standard a été changé par une exécution précédente (08.2) | Relancer `PostmanTestAccountsSeeder` |
 | 00.1 en échec | Serveur arrêté ou base inaccessible | Section 6 ; vérifier les identifiants MySQL de `.env` |
 | Erreur 500 | Erreur serveur | Consulter `storage/logs/laravel.log` |
+| Erreur 500 au dépôt d'un document, « Chiffrement des documents : … » dans le journal | Clés de chiffrement absentes ou invalides dans `.env` | Section 3, puis `php artisan config:clear` |
+| Erreur 409 `FILE_INTEGRITY` sur un aperçu ou un téléchargement | Fichier stocké altéré, ou clé maîtresse retirée du trousseau | `php artisan ged:documents-verify` ; restaurer le fichier ou remettre la clé |
+| Erreur 429 sur des aperçus ou téléchargements | Plus de 120 fichiers par minute pour le même compte | Attendre une minute |
 
 ## 12. Couverture des 35 règles et limites
 

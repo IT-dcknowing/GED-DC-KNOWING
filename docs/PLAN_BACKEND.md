@@ -71,7 +71,7 @@ Un lot n'est terminé que si tous ces points sont respectés.
 | 4.2 | Notifications internes | 4. Validation | Bloqué | Canal de notification (CDC section 15) |
 | 5.1 | Archivage et réouverture des exercices | 5. Archivage | Bloqué | Q-16, CDC-05, CDC-06 |
 | 5.2 | Espace 99_ARCHIVES et radiation des clients | 5. Archivage | Bloqué | Q-17, INC-04, INC-06 |
-| 6.1 | Journal d'activité (consultation) | 6. Pilotage | Bloqué | Événements des lots précédents |
+| 6.1 | Journal d'activité (consultation) | 6. Pilotage | À valider | Développé le 30/11/2026 (J1 à J3) |
 | 6.2 | Tableau de bord | 6. Pilotage | Bloqué | Lots 3 à 5 |
 | 6.3 | Paramètres | 6. Pilotage | Bloqué | Q-19 |
 | 6.4 | Alertes d'échéances CGA (optionnel) | 6. Pilotage | Bloqué | Q-18 |
@@ -401,6 +401,17 @@ Développé le 27/11/2026. Décisions Q-10, MAN-05 et E1 à E4 : voir `docs/DECI
 
 ## Phase 4 : validation
 
+### Module Validations (maquette : vValidations) : À valider
+
+- **Décisions V5 à V8 (30/11/2026) :** statuts de la maquette (Brouillon, En attente, En cours de vérification, Validé, Rejeté) pour les types qui demandent une validation, les autres restant « Déposé » (X3) ; choix « Soumettre à validation » ou « Garder en brouillon » au dépôt, puis « Soumettre » (documents.submit, déposant seulement) ; valideurs : portée cabinet avec documents.validate (Directeur, Administrateur de compagnie) partout où ils voient, portée département (Responsable de département) pour les clients de son département ; Direction et RH restent réservées par la visibilité ; personne ne valide son propre dépôt ni la version qu'il a déposée ; une nouvelle version d'un document du circuit (hors brouillon) repasse En attente.
+- **Écran `/validations`** (menu Traitement, pastille du nombre à traiter) : valideur, onglets En attente, En cours de vérification, Validés, Rejetés, Mes brouillons ; autres comptes, « Mes dépôts et validations » (À suivre, En attente, En vérification, Validés, Rejetés, Brouillons). Fenêtre « Examen du document » : informations, visionneuse, historique des décisions, Prendre en charge, Rejeter (motif de 10 caractères au moins, RG-10), Approuver, Soumettre, « Corriger et soumettre » (nouvelle version) après un rejet.
+- **Explorateur :** choix brouillon ou soumission dans le dépôt guidé, statut, valideur et motif de rejet dans la fiche, accès à l'examen.
+- **Tableau de bord :** indicateurs Documents visibles, En attente de validation et Documents rejetés désormais calculés (périmètre de validation, ou ses propres dépôts).
+- **Données :** migration `2026_11_30_120000_add_validation_workflow` (documents : valideur, dates de soumission et de décision, motif ; table `document_decisions`) ; les documents déjà déposés dont le type demande une validation passent En attente. Base locale sauvegardée dans `storage/backups/ged-dc-knowing_avant_validations_2026-11-30.sql`.
+- **API :** `GET /api/v1/validations`, `GET /api/v1/validations/summary`, `GET /api/v1/documents/{id}/decisions`, `POST /api/v1/documents/{id}/submit|take|approve|reject`. Journal : soumission, prise en charge, validation, rejet (statut avant et après, motif).
+- **Tests :** 8 tests backend, 2 tests frontend ; dossier Postman « VALIDATIONS » de 26 requêtes (client de test créé à chaque exécution).
+- **Reste :** notifications (module de l'en-tête), validation en lot, modification des métadonnées d'un document validé (INC-07).
+
 ### Lot 4.1 : Circuit de validation (Bloqué)
 
 - **Statuts :** Brouillon, En attente, En cours de vérification, Validé, Rejeté, Archivé (CDC section 7).
@@ -425,7 +436,26 @@ Développé le 27/11/2026. Décisions Q-10, MAN-05 et E1 à E4 : voir `docs/DECI
 
 ## Phase 5 : archivage
 
-### Lot 5.1 : Archivage et réouverture des exercices (Bloqué)
+### Module Dossiers permanents (maquette : vPermanent) : À valider
+
+- **Décisions P6 à P8 (30/11/2026) :** accès comme la maquette (comptes de compagnie sauf les profils nominatifs, Stagiaire et Auditeur), chacun limité aux clients de son périmètre ; rubriques de 00_PERMANENT avec leur nombre de documents visibles, rubrique vide grisée ; clients actifs par défaut, recherche (nom, code) et case « Inclure les clients inactifs ».
+- **Écran `/dossiers-permanents`** (menu Documents, entre Départements et Exercices annuels) : code, client, rubriques 01 à 06, nombre de documents, dernière mise à jour, bouton « Ouvrir » qui ouvre l'Explorateur sur le 00_PERMANENT du client (`/explorateur?client=…&folder=…`).
+- **API :** `GET /api/v1/permanent-folders` (recherche, inactifs, pagination par 25) ; le profil `/auth/me` expose la portée du rôle (`role.scope`).
+- **Page Clients :** la note du bas décrit désormais l'arborescence actuelle (« À classer », 00_PERMANENT, EX_AAAA) au lieu de l'ancienne (A_PERMANENT, 7 rubriques).
+- **Tests :** 3 tests backend, 2 tests frontend (dont l'ouverture de l'Explorateur sur le dossier) ; dossier Postman « DOSSIERS PERMANENTS » de 10 requêtes.
+
+### Lot 5.1 : Archivage et réouverture des exercices (À valider, module Archives du 30/11/2026)
+
+- **Décisions A1 à A4 :** double contrôle (la confirmation vient d'un autre compte que l'auteur de la proposition) ; proposition refusée tant que l'exercice contient des documents non finalisés (brouillon, en attente, en vérification, rejeté), les documents gardant leur statut une fois archivés ; retrait par l'auteur ou refus par un compte qui confirme, motif de 10 caractères au moins ; proposition possible dès la clôture.
+- **Écran `/archives`** (menu Traitement, pastille des propositions à confirmer) : exercices clôturés candidats (documents, non finalisés, date de clôture, proposition), Proposer, Retirer, Refuser, Confirmer (case à cocher obligatoire) ; dossiers archivés en lecture seule, Rouvrir (réouverture exceptionnelle motivée, RG-12 : l'exercice redevient clôturé).
+- **Droits :** archives.propose (Responsable GED, Administrateur de compagnie), archives.confirm et archives.reopen (Directeur, Responsable GED, Administrateur de compagnie), dans le périmètre de visibilité des exercices.
+- **Exercices :** les colonnes Documents et Archivage de l'écran `/exercices` sont désormais renseignées.
+- **Données :** migration `2026_11_30_140000_add_archiving_to_exercises_table` (proposition et archivage : auteur, date). Base locale sauvegardée dans `storage/backups/ged-dc-knowing_avant_archives_2026-11-30.sql`.
+- **API :** `GET /api/v1/archives`, `GET /api/v1/archives/summary`, `POST /api/v1/exercises/{id}/archive/propose|withdraw|refuse|confirm|reopen`. Journal : proposition, retrait, refus, confirmation, réouverture.
+- **Tests :** 6 tests backend, 3 tests frontend ; dossier Postman « ARCHIVES » de 25 requêtes (client de test créé à chaque exécution).
+- **Reste (lot 5.2) :** espace 99_ARCHIVES et radiation des clients (rubrique « 08 Archives clients » de l'Espace Cabinet), paramètres d'archivage et durées de conservation (X6).
+
+#### Notes du plan initial
 
 - **Table `archive_requests` :** proposition (`archives.propose`), confirmation manuelle (`archives.confirm`), réouverture motivée (`archives.reopen`).
 - **Règles :** exercice archivé en lecture seule (RG-11) ; réouverture autorisée, motivée et journalisée (RG-12).
@@ -445,14 +475,14 @@ Développé le 27/11/2026. Décisions Q-10, MAN-05 et E1 à E4 : voir `docs/DECI
 
 ## Phase 6 : pilotage
 
-### Lot 6.1 : Journal d'activité (Bloqué)
+### Lot 6.1 : Journal d'activité (À valider)
 
-- **Existant :** la table `audit_logs` et la route `GET /api/v1/admin/audit-logs` (`journal.view`).
-- **À faire :**
-  - filtres par période, utilisateur, type d'action, client et document ;
-  - écran de consultation ;
-  - vérification que chaque lot a bien ajouté ses événements.
-- **À décider :** export CSV (non demandé par le CDC).
+- **Écran `/journal`** (maquette : vJournal), menu Administration, permission `journal.view` (Directeur, Responsable GED, Administrateur de compagnie ; Super Administrateur de la plateforme avec filtre par compagnie) : tableau horodatage, utilisateur, action (couleur selon l'action), objet concerné et catégorie, résultat ; pagination par 50.
+- **Filtres :** compagnie (plateforme), utilisateur (auteur ou compte concerné), catégorie (Connexion et sécurité, Comptes et droits, Organisation, Documents, Compagnie et plateforme, Journal), action, résultat, période (période incohérente refusée).
+- **Détail d'une entrée (J2) :** panneau latéral avec auteur, compte concerné, adresse IP, navigateur et informations enregistrées (motif, version, ancienne et nouvelle valeur...). Clés sensibles (jeton, mot de passe) jamais renvoyées.
+- **Export CSV (J1) :** entrées filtrées, 10 000 lignes au plus, séparateur « ; », UTF-8 lisible par Excel, valeurs commençant par = + - @ neutralisées (injection de formules). L'export est inscrit au journal (événement « Export du journal d'activité », filtres et nombre de lignes).
+- **API :** `GET /api/v1/admin/audit-logs` (filtres `category`, `user_id` ajoutés), `GET /api/v1/admin/audit-logs/options`, `GET /api/v1/admin/audit-logs/export`. Présentation commune dans `app/Support/AuditLogPresenter.php`.
+- **Tests :** 6 tests backend, 4 tests frontend ; dossier Postman « JOURNAL D'ACTIVITÉ » de 12 requêtes. Contrôle visuel fait (ordinateur et téléphone).
 
 ### Lot 6.2 : Tableau de bord (Bloqué)
 
@@ -460,12 +490,49 @@ Développé le 27/11/2026. Décisions Q-10, MAN-05 et E1 à E4 : voir `docs/DECI
 - Contenu : documents récents, validations en attente, activité récente, exercices à archiver (CDC section 3).
 - Aucun chiffre affiché sans donnée réelle derrière.
 
-### Lot 6.3 : Paramètres (Bloqué)
+### Lot 6.3 : Paramètres (À valider, module Paramètres du 30/11/2026)
+
+- **Décisions S1 à S4 :** S1 types de documents : modifier le libellé et « validation requise », désactiver ou réactiver (absent du dépôt guidé, documents conservés), créer un type (code définitif sans « _ », catégorie, rubrique de rangement) ; ni suppression ni changement de code (T5). S2 catégories : consultation avec le nombre de types et renommage, sans ajout ni retrait. S3 dépôt : taille maximale (25, 50, 100, 200 ou 500 Mo) et dépôt multiple modifiables, formats autorisés et refusés en lecture seule (Q-04), statut antivirus affiché. S4 notifications enregistrées dès maintenant (appliquées par le futur module Notifications) et délai avant proposition d'archivage (dès la clôture, 1, 5, 7 ou 10 ans, compté depuis la fin de l'exercice), appliqué tout de suite.
+- **Écran `/parametres`** : Administrateur de compagnie (settings.manage, tout) et Responsable GED (settings.documentary, sections documentaires ; notifications en lecture seule, comme la maquette). Sections : informations et logo de la compagnie, départements (résumé et lien), catégories, types de documents (onglets Espace Clients et Espace Cabinet), règle de nommage avec testeur, dépôt, notifications, archivage.
+- **Données :** migration `2026_11_30_160000_add_company_settings_and_type_activation` (table `company_settings`, colonne `document_types.is_active`). Base locale sauvegardée dans `storage/backups/ged-dc-knowing_avant_parametres_2026-11-30.sql`.
+- **API :** `GET|PATCH /api/v1/settings`, `PATCH /api/v1/document-categories/{id}`, `POST|PATCH /api/v1/document-types` (création avec rubrique ; modification limitée au libellé, à la validation et à l'activation). Journal : modification des paramètres (avant, après), création et modification d'un type, renommage d'une catégorie.
+- **Correctif :** la relation `DocumentType::category` pointait sur une colonne inexistante (`category_id`) : la catégorie des types était toujours vide (regroupement du dépôt guidé compris).
+- **Tests :** 6 tests backend, 2 tests frontend ajoutés ; dossier Postman « PARAMÈTRES » de 20 requêtes (réglages remis à l'état initial, type PM-TEST créé une fois puis désactivé).
+
+#### Notes du plan initial
 
 - **Informations du cabinet** (Q-19 : données officielles à fournir).
 - **Paramètres de dépôt :** taille, formats.
 - **Paramètres d'archivage et de notification.**
 - **Droits :** `settings.manage` pour l'ensemble des paramètres ; `settings.documentary` pour les paramètres documentaires.
+
+### Module En-tête : recherche globale et notifications (À valider, 30/11/2026)
+
+- **Décisions N1 à N3 :** N1 un document soumis prévient les Responsables des départements qui suivent le client (Espace Cabinet : le Directeur) ; validation et rejet préviennent le déposant (motif compris). N2 archivage comme la maquette : proposition aux comptes qui confirment (sauf l'auteur), confirmation et refus à l'auteur de la proposition, réouverture au Directeur et au Responsable GED. N3 synthèse hebdomadaire le lundi à 7 h (commande `ged:weekly-digest`), seulement si elle est activée et pour les comptes qui ont des éléments à traiter. Chaque famille obéit à son interrupteur des Paramètres ; l'auteur d'une action n'est jamais notifié ; une notification ne fait jamais échouer l'action.
+- **Écran :** cloche avec le nombre de notifications non lues (rafraîchie chaque minute), panneau « Notifications », « Tout marquer comme lu », clic qui ouvre le module concerné. Recherche globale (2 caractères au moins) sur les documents (nom, libellé, tiers, type), les clients et les dossiers du périmètre, tous clients confondus ; un résultat ouvre l'Explorateur sur le client, le dossier ou la fiche du document (`/explorateur?space=&client=&folder=&document=`). Le contenu des fichiers (OCR) n'est pas encore indexé.
+- **Données :** table `user_notifications` (migration `2026_11_30_180000`). Base locale sauvegardée dans `storage/backups/ged-dc-knowing_avant_entete_2026-11-30.sql`.
+- **API :** `GET /api/v1/search`, `GET /api/v1/notifications`, `POST /api/v1/notifications/{id}/read`, `POST /api/v1/notifications/read-all`.
+- **Tests :** 4 tests backend, 2 tests frontend ; dossier Postman « EN-TÊTE » de 15 requêtes.
+
+### Étape 1 de la feuille de route de l'audit (1er/12/2026, À valider)
+
+- **Métadonnées (INC-07, L1 et L2) :** bouton « Modifier » dans la fiche (date, tiers, libellé, montant), sans nouvelle version ; le nom est recalculé selon X4 (suffixe « -2 » si besoin) ; journal avant et après (`document.metadata_updated`) ; refusé dans un exercice clôturé ou archivé. `PATCH /api/v1/documents/{id}`.
+- **Verrou des documents validés (L3) :** modification réservée à son valideur et au Responsable GED ; déplacement et corbeille réservés au Responsable GED et à l'Administrateur de compagnie (settings.documentary), avec un motif obligatoire de 10 caractères au moins, journalisé. Une nouvelle version reste possible et repasse en attente (V8).
+- **Droits par périmètre (lot 2.4, P1 à P5) :** `access_grants` alignée (types client, département, dossier ; mode consultation ou consultation et dépôt ; date de fin) ; `PerimeterService` branché sur `Client::visibleTo`, `Folder::visibleTo` (dossiers parents visibles pour la navigation), `Folder::accessibleTo` et `Document::visibleTo` (documents du sous-dossier accordé seulement) ; dépôt, nouvelle version et déplacement refusés en mode consultation. Panneau « Périmètre » dans la fiche d'un compte (access-grants.manage), pour les comptes qui ne voient pas toute la compagnie. API `GET|POST /api/v1/admin/access-grants`, `GET /api/v1/admin/access-grants/targets`, `DELETE /api/v1/admin/access-grants/{id}`. Migration `2026_11_30_200000`.
+- **Correctifs (L4) :** `DelegationController` réparé (héritage et constructeur) et routes de délégation désactivées jusqu'à l'étape F ; `route:list` fonctionne de nouveau. Disque privé : `'serve' => false`. Icône d'onglet (`frontend/public/favicon.svg`, monogramme DC).
+- **Données :** base locale sauvegardée dans `storage/backups/ged-dc-knowing_avant_etape1_2026-12-01.sql`.
+- **Tests :** 4 tests de métadonnées et de verrou, 6 tests de périmètre (remplacent les 11 anciens tests des accès) ; 2 tests frontend ; dossier Postman « MÉTADONNÉES, VERROU ET PÉRIMÈTRE » de 39 requêtes.
+
+### Chiffrement des documents au repos (1er/12/2026, À valider)
+
+- **Décisions C1 à C8** (voir `docs/DECISIONS.md`) ; procédure complète dans `docs/conception/CHIFFREMENT_DOCUMENTS.md`.
+- **Stockage :** chaque fichier est chiffré en AES-256-GCM au dépôt et à chaque nouvelle version (format `GEDENC1`, blocs de 1 Mo authentifiés, clé par fichier emballée par une clé de compagnie dérivée par HKDF). Fichiers `documents/{compagnie}/{uuid}.gedenc` sur le disque privé ; aucune copie en clair dans storage ; le fichier temporaire de PHP est supprimé après chiffrement.
+- **Restitution :** visionneuse et téléchargements déchiffrés en flux côté serveur après contrôle des droits ; fichier altéré refusé (409, `FILE_INTEGRITY`) et journalisé (`document.integrity_failed`) ; `Cache-Control: private, no-store` ; 120 requêtes par minute et par compte (`throttle:document-files`).
+- **Doublons :** empreinte HMAC-SHA256 propre à la compagnie (`content_hmac`) ; le SHA-256 en clair n'est plus enregistré.
+- **Commandes :** `ged:keys-generate`, `ged:keys-rotate`, `ged:documents-encrypt`, `ged:documents-verify`.
+- **Données :** migration `2026_12_01_100000` (`company_id`, `encryption`, `key_id`, `wrapped_key`, `content_hmac` sur `document_versions`). Base locale sauvegardée dans `storage/backups/ged-dc-knowing_avant_chiffrement_2026-12-01.sql`, fichiers d'origine dans `storage/backups/fichiers_avant_chiffrement_2026-12-01` (à supprimer après contrôle). Les 15 fichiers locaux sont chiffrés et vérifiés.
+- **Tests :** 16 tests (fichier illisible sur le disque, restitution identique y compris sur plusieurs blocs, altération, troncature, échange de fichiers, isolation entre compagnies, doublons, rotation, migration, vérification, configuration absente, limitation de débit).
+- **Limites :** voir la section « Limites connues » de la procédure.
 
 ### Lot 6.4 : Alertes d'échéances CGA (optionnel, Bloqué)
 
@@ -481,6 +548,7 @@ Développé le 27/11/2026. Décisions Q-10, MAN-05 et E1 à E4 : voir `docs/DECI
 - Hébergement, HTTPS, configuration de production, serveur d'envoi des e-mails.
 - Sauvegardes et tests de restauration.
 - Antivirus.
+- Secrets du chiffrement des documents dans un coffre (clés hors du serveur, sauvegarde séparée), dossier temporaire de PHP sur un volume chiffré ou en mémoire, chiffrement du volume (voir `docs/conception/CHIFFREMENT_DOCUMENTS.md`).
 - Files d'attente supervisées, journaux techniques.
 - Performances selon la volumétrie (Q-08).
 - Vérifications avant la mise en ligne : favicon, pages légales avec les textes validés par le cabinet, pages d'erreur.

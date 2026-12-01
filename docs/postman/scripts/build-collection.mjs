@@ -1983,6 +1983,629 @@ const explorerFolder = folder(
     ],
 );
 
+/* ------------------------------------------------- journal d'activité */
+
+const journalFolder = folder(
+    "JOURNAL D'ACTIVITÉ",
+    "Écran Journal d'activité (maquette : vJournal) : listes des filtres, objet concerné et catégorie, filtres, export CSV "
+        + "filtré et journalisé, période incohérente refusée, accès refusé au collaborateur.",
+    [
+        request('JR.00 Cookie CSRF (Sanctum)', 'GET', '/sanctum/csrf-cookie', { tests: [status(204)].join('\n') }),
+        request("JR.00b Fermeture d'une session précédente", 'POST', '/api/v1/auth/logout', {
+            tests: test('Aucune session ouverte après cette requête (204 ou 401)', '    pm.expect(pm.response.code).to.be.oneOf([204, 401]);'),
+        }),
+        request('JR.01 Connexion du Directeur', 'POST', LOGIN, {
+            body: login('director_email', 'director_password'),
+            tests: [status(200), profile('directeur', false)].join('\n'),
+        }),
+        request('JR.02 Listes des filtres', 'GET', '/api/v1/admin/audit-logs/options', {
+            tests: [
+                status(200),
+                test('Catégories, actions et utilisateurs de la compagnie', [
+                    '    const o = pm.response.json();',
+                    "    pm.expect(o.categories.map(c => c.key)).to.include.members(['auth', 'documents', 'accounts']);",
+                    "    pm.expect(o.events.map(e => e.key)).to.include('journal.exported');",
+                    "    pm.expect(o.users).to.be.an('array').and.not.empty;",
+                    '    pm.expect(o.companies).to.eql([]);',
+                    '    pm.expect(o.export_limit).to.eql(10000);',
+                ].join('\n')),
+            ].join('\n'),
+        }),
+        request('JR.03 Entrées de la catégorie Connexion et sécurité', 'GET', '/api/v1/admin/audit-logs?category=auth', {
+            tests: [
+                status(200),
+                test('Catégorie, objet concerné et pagination', [
+                    '    const b = pm.response.json();',
+                    "    pm.expect(b.data).to.be.an('array').and.not.empty;",
+                    "    b.data.forEach(e => pm.expect(e.category.key).to.eql('auth'));",
+                    "    pm.expect(b.data[0]).to.have.property('target');",
+                    '    pm.expect(b.meta.per_page).to.eql(50);',
+                ].join('\n')),
+            ].join('\n'),
+        }),
+        request('JR.04 Période incohérente refusée', 'GET', '/api/v1/admin/audit-logs?from=2026-12-01&to=2026-11-01', {
+            tests: [status(422), fieldError('to', 'date de fin')].join('\n'),
+        }),
+        request('JR.05 Export CSV des connexions', 'GET', '/api/v1/admin/audit-logs/export?category=auth', {
+            tests: [
+                status(200),
+                test('Fichier CSV avec en-tête', [
+                    "    pm.expect(pm.response.headers.get('Content-Type')).to.include('text/csv');",
+                    "    pm.expect(pm.response.headers.get('Content-Disposition')).to.include('journal-activite_');",
+                    "    pm.expect(pm.response.text()).to.include('Horodatage;Utilisateur;E-mail;Catégorie;Action');",
+                ].join('\n')),
+            ].join('\n'),
+        }),
+        request("JR.06 L'export est inscrit au journal", 'GET', '/api/v1/admin/audit-logs?event=journal.exported', {
+            tests: [
+                status(200),
+                test('Dernier export : filtres et nombre de lignes', [
+                    '    const e = pm.response.json().data[0];',
+                    "    pm.expect(e.event.label).to.eql('Export du journal d\\'activité');",
+                    "    pm.expect(e.details.filters).to.eql({ category: 'auth' });",
+                    "    pm.expect(e.details.count).to.be.a('number');",
+                ].join('\n')),
+            ].join('\n'),
+        }),
+        logout('JR.07 Déconnexion'),
+        request('JR.08 Connexion du collaborateur', 'POST', LOGIN, {
+            body: login('standard_email', 'standard_password'),
+            tests: [status(200), profile('collaborateur', false)].join('\n'),
+        }),
+        request('JR.09 Export refusé au collaborateur', 'GET', '/api/v1/admin/audit-logs/export', { tests: [status(403)].join('\n') }),
+        logout('JR.10 Déconnexion'),
+    ],
+);
+
+/* ------------------------------------------------------------ validations */
+
+const VL_DEPOSIT = (key, typeVar, extra = {}) => ({
+    file: { key: 'files[]', src: 'fixtures/document-test.pdf' },
+    form: { space: 'client', client_id: '{{vl_client_id}}', document_type_id: '{{' + typeVar + '}}', exercise: '{{vl_year}}', document_date: '{{vl_year}}-10-31', label: 'Validation Postman ' + key, ...extra },
+});
+
+const validationsFolder = folder(
+    'VALIDATIONS',
+    "Circuit de validation (maquette : vValidations) : un client de test est créé à chaque exécution (préfixe POSTMAN, "
+        + "effacé à la remise à zéro). Le collaborateur dépose une déclaration de TVA (soumise) et une déclaration de retenues "
+        + "(brouillon puis soumise) ; le responsable du département prend en charge, refuse un motif trop court, rejette, valide ; "
+        + "le collaborateur corrige par une nouvelle version qui repasse en attente. Lancer depuis docs/postman (fichiers fixtures).",
+    [
+        request('VL.00 Cookie CSRF (Sanctum)', 'GET', '/sanctum/csrf-cookie', { tests: [status(204)].join('\n') }),
+        request("VL.00b Fermeture d'une session précédente", 'POST', '/api/v1/auth/logout', {
+            tests: test('Aucune session ouverte après cette requête (204 ou 401)', '    pm.expect(pm.response.code).to.be.oneOf([204, 401]);'),
+        }),
+        request('VL.01 Connexion du collaborateur (département de test)', 'POST', LOGIN, {
+            body: login('standard_email', 'standard_password'),
+            tests: [
+                status(200),
+                profile('collaborateur', false),
+                test('Département conservé', [
+                    '    const d = pm.response.json().data.department;',
+                    "    pm.expect(d, 'département du collaborateur').to.be.an('object');",
+                    "    pm.collectionVariables.set('vl_department_id', d.id);",
+                    "    pm.collectionVariables.set('vl_year', new Date().getFullYear());",
+                ].join('\n')),
+            ].join('\n'),
+        }),
+        logout('VL.02 Déconnexion'),
+        request("VL.03 Connexion de l'administrateur", 'POST', LOGIN, { body: login('admin_email', 'admin_password'), tests: [status(200)].join('\n') }),
+        request('VL.04 Client de test suivi par le département', 'POST', '/api/v1/clients', {
+            pre: "pm.collectionVariables.set('vl_client_name', 'POSTMAN VALIDATION ' + Date.now().toString(36).toUpperCase().slice(-6));",
+            body: { name: '{{vl_client_name}}', department_ids: ['{{vl_department_id}}'] },
+            tests: [status(201), test('Client créé', "    pm.collectionVariables.set('vl_client_id', pm.response.json().data.id);")].join('\n'),
+        }),
+        logout('VL.05 Déconnexion'),
+        request('VL.06 Connexion du collaborateur', 'POST', LOGIN, { body: login('standard_email', 'standard_password'), tests: [status(200)].join('\n') }),
+        request('VL.07 Types : la TVA demande une validation, pas la facture', 'GET', '/api/v1/explorer/types', {
+            tests: [
+                status(200),
+                test('Validation selon le type (X3)', [
+                    '    const types = pm.response.json().data;',
+                    "    const tva = types.find(t => t.code === 'DECL-TVA');",
+                    "    const its = types.find(t => t.code === 'DECL-ITS');",
+                    '    pm.expect(tva.requires_validation).to.eql(true);',
+                    "    pm.expect(types.find(t => t.code === 'FACT-ACH').requires_validation).to.eql(false);",
+                    "    pm.collectionVariables.set('vl_type_tva', tva.id);",
+                    "    pm.collectionVariables.set('vl_type_its', its.id);",
+                ].join('\n')),
+            ].join('\n'),
+        }),
+        request('VL.08 Dépôt soumis à validation (En attente)', 'POST', '/api/v1/documents', {
+            ...VL_DEPOSIT('TVA', 'vl_type_tva'),
+            tests: [
+                status(201),
+                test('Statut En attente', [
+                    '    const d = pm.response.json().data[0];',
+                    "    pm.expect(d.status).to.eql('attente');",
+                    '    pm.expect(d.validation.own_deposit).to.eql(true);',
+                    "    pm.collectionVariables.set('vl_doc_id', d.id);",
+                ].join('\n')),
+            ].join('\n'),
+        }),
+        request('VL.09 Dépôt gardé en brouillon', 'POST', '/api/v1/documents', {
+            ...VL_DEPOSIT('ITS', 'vl_type_its', { submit: '0' }),
+            tests: [
+                status(201),
+                test('Statut Brouillon', [
+                    '    const d = pm.response.json().data[0];',
+                    "    pm.expect(d.status).to.eql('brouillon');",
+                    '    pm.expect(d.can.submit).to.eql(true);',
+                    "    pm.collectionVariables.set('vl_draft_id', d.id);",
+                ].join('\n')),
+            ].join('\n'),
+        }),
+        request('VL.10 Mes dépôts : onglets et pastille', 'GET', '/api/v1/validations', {
+            tests: [
+                status(200),
+                test('Mode déposant, brouillon compté', [
+                    '    const m = pm.response.json().meta;',
+                    "    pm.expect(m.mode).to.eql('depositor');",
+                    "    pm.expect(m.tab).to.eql('mes');",
+                    '    pm.expect(m.counts.brouillon).to.be.at.least(1);',
+                ].join('\n')),
+            ].join('\n'),
+        }),
+        request('VL.11 Soumission du brouillon', 'POST', '/api/v1/documents/{{vl_draft_id}}/submit', {
+            tests: [status(200), test('En attente', "    pm.expect(pm.response.json().data.status).to.eql('attente');")].join('\n'),
+        }),
+        request('VL.12 Le collaborateur ne valide pas', 'POST', '/api/v1/documents/{{vl_doc_id}}/approve', { tests: [status(403)].join('\n') }),
+        logout('VL.13 Déconnexion'),
+        request('VL.14 Connexion du responsable du département', 'POST', LOGIN, {
+            body: login('dept_manager_email', 'dept_manager_password'),
+            tests: [status(200), profile('resp_dept', false)].join('\n'),
+        }),
+        request('VL.15 File du valideur', 'GET', '/api/v1/validations?tab=attente', {
+            tests: [
+                status(200),
+                test('Le dépôt du collaborateur est à examiner', [
+                    '    const b = pm.response.json();',
+                    "    pm.expect(b.meta.mode).to.eql('validator');",
+                    "    const d = b.data.find(x => x.id === Number(pm.collectionVariables.get('vl_doc_id')));",
+                    "    pm.expect(d, 'document à valider').to.be.an('object');",
+                    '    pm.expect(d.can.validate).to.eql(true);',
+                ].join('\n')),
+            ].join('\n'),
+        }),
+        request('VL.16 Prise en charge', 'POST', '/api/v1/documents/{{vl_doc_id}}/take', {
+            tests: [status(200), test('En cours de vérification', "    pm.expect(pm.response.json().data.status).to.eql('verification');\n    pm.expect(pm.response.json().data.validation.validator).to.be.a('string');")].join('\n'),
+        }),
+        request('VL.17 Rejet sans motif suffisant refusé', 'POST', '/api/v1/documents/{{vl_doc_id}}/reject', {
+            body: { reason: 'Court' },
+            tests: [status(422), fieldError('reason', '10 caractères')].join('\n'),
+        }),
+        request('VL.18 Rejet motivé', 'POST', '/api/v1/documents/{{vl_doc_id}}/reject', {
+            body: { reason: 'Annexes manquantes (contrôle Postman)' },
+            tests: [status(200), test('Rejeté avec motif', "    const d = pm.response.json().data;\n    pm.expect(d.status).to.eql('rejete');\n    pm.expect(d.validation.reject_reason).to.include('Annexes manquantes');")].join('\n'),
+        }),
+        request('VL.19 Validation du second document', 'POST', '/api/v1/documents/{{vl_draft_id}}/approve', {
+            tests: [status(200), test('Validé', "    pm.expect(pm.response.json().data.status).to.eql('valide');")].join('\n'),
+        }),
+        request('VL.20 Historique des décisions', 'GET', '/api/v1/documents/{{vl_doc_id}}/decisions', {
+            tests: [
+                status(200),
+                test('Soumission, prise en charge, rejet', [
+                    '    const actions = pm.response.json().data.map(d => d.action);',
+                    "    pm.expect(actions).to.eql(['rejet', 'prise_en_charge', 'soumission']);",
+                ].join('\n')),
+            ].join('\n'),
+        }),
+        logout('VL.21 Déconnexion'),
+        request('VL.22 Connexion du collaborateur', 'POST', LOGIN, { body: login('standard_email', 'standard_password'), tests: [status(200)].join('\n') }),
+        request('VL.23 Correction : nouvelle version, retour En attente', 'POST', '/api/v1/documents/{{vl_doc_id}}/versions', {
+            file: { key: 'file', src: 'fixtures/document-version-test.pdf' },
+            form: { note: 'Annexes ajoutées (contrôle Postman)' },
+            tests: [status(201), test('En attente, motif effacé', "    const d = pm.response.json().data;\n    pm.expect(d.status).to.eql('attente');\n    pm.expect(d.validation.reject_reason).to.eql(null);")].join('\n'),
+        }),
+        logout('VL.24 Déconnexion'),
+    ],
+);
+
+/* --------------------------------------------------------------- archives */
+
+const AR_URL = (action) => '/api/v1/exercises/{{ar_exercise_id}}/archive/' + action;
+
+const archivesFolder = folder(
+    'ARCHIVES',
+    "Archivage contrôlé (maquette : vArchives, décisions A1 à A4) : un client de test est créé à chaque exécution (préfixe "
+        + "POSTMAN), son exercice de l'année précédente est ouvert puis clôturé par le Responsable GED, qui propose l'archivage ; "
+        + "le Directeur refuse avec motif, le Responsable GED propose à nouveau et ne peut pas confirmer lui-même (double contrôle), "
+        + "le Directeur confirme puis rouvre exceptionnellement avec motif.",
+    [
+        request('AR.00 Cookie CSRF (Sanctum)', 'GET', '/sanctum/csrf-cookie', { tests: [status(204)].join('\n') }),
+        request("AR.00b Fermeture d'une session précédente", 'POST', '/api/v1/auth/logout', {
+            tests: test('Aucune session ouverte après cette requête (204 ou 401)', '    pm.expect(pm.response.code).to.be.oneOf([204, 401]);'),
+        }),
+        request('AR.01 Connexion du collaborateur (département de test)', 'POST', LOGIN, {
+            body: login('standard_email', 'standard_password'),
+            tests: [
+                status(200),
+                test('Département conservé', [
+                    "    pm.collectionVariables.set('ar_department_id', pm.response.json().data.department.id);",
+                    "    pm.collectionVariables.set('ar_year', new Date().getFullYear() - 1);",
+                ].join('\n')),
+            ].join('\n'),
+        }),
+        logout('AR.02 Déconnexion'),
+        request('AR.03 Connexion du Responsable GED', 'POST', LOGIN, { body: login('ged_email', 'ged_password'), tests: [status(200), profile('resp_ged', false)].join('\n') }),
+        request('AR.04 Client de test', 'POST', '/api/v1/clients', {
+            pre: "pm.collectionVariables.set('ar_client_name', 'POSTMAN ARCHIVE ' + Date.now().toString(36).toUpperCase().slice(-6));",
+            body: { name: '{{ar_client_name}}', department_ids: ['{{ar_department_id}}'] },
+            tests: [status(201), test('Client créé', "    pm.collectionVariables.set('ar_client_id', pm.response.json().data.id);")].join('\n'),
+        }),
+        request("AR.05 Exercice de l'année précédente", 'POST', '/api/v1/clients/{{ar_client_id}}/exercises', {
+            body: { annee: '{{ar_year}}' },
+            tests: [status(201), test('Exercice ouvert', "    pm.collectionVariables.set('ar_exercise_id', pm.response.json().data.id);")].join('\n'),
+        }),
+        request('AR.06 Proposition refusée : exercice encore actif', 'POST', AR_URL('propose'), {
+            tests: [status(422), fieldError('exercise', 'clôturé')].join('\n'),
+        }),
+        request("AR.07 Clôture de l'exercice", 'POST', '/api/v1/exercises/{{ar_exercise_id}}/cloture', {
+            tests: [status(200), test('Clôturé', "    pm.expect(pm.response.json().data.statut).to.eql('cloture');")].join('\n'),
+        }),
+        request("AR.08 Proposition d'archivage", 'POST', AR_URL('propose'), {
+            tests: [status(200), test('Proposition en attente, confirmation par un autre compte', "    const d = pm.response.json().data;\n    pm.expect(d.proposal.own).to.eql(true);\n    pm.expect(d.can.confirm).to.eql(false);\n    pm.expect(d.can.withdraw).to.eql(true);")].join('\n'),
+        }),
+        request('AR.09 Double contrôle : confirmation par son auteur refusée', 'POST', AR_URL('confirm'), { tests: [status(403)].join('\n') }),
+        logout('AR.10 Déconnexion'),
+        request('AR.11 Connexion du Directeur', 'POST', LOGIN, { body: login('director_email', 'director_password'), tests: [status(200), profile('directeur', false)].join('\n') }),
+        request('AR.12 Archives : candidat et pastille', 'GET', '/api/v1/archives', {
+            tests: [
+                status(200),
+                test('Exercice candidat avec proposition, droits du Directeur', [
+                    '    const b = pm.response.json();',
+                    "    const e = b.candidates.find(x => x.id === Number(pm.collectionVariables.get('ar_exercise_id')));",
+                    "    pm.expect(e, 'exercice candidat').to.be.an('object');",
+                    "    pm.expect(e.proposal.by).to.be.a('string');",
+                    '    pm.expect(e.can.confirm).to.eql(true);',
+                    '    pm.expect(b.can.confirm).to.eql(true);',
+                    '    pm.expect(b.can.reopen).to.eql(true);',
+                ].join('\n')),
+            ].join('\n'),
+        }),
+        request('AR.13 Refus motivé de la proposition', 'POST', AR_URL('refuse'), {
+            body: { reason: 'Pièces justificatives à compléter (contrôle Postman)' },
+            tests: [status(200), test('Proposition effacée', "    pm.expect(pm.response.json().data.proposal).to.eql(null);")].join('\n'),
+        }),
+        logout('AR.14 Déconnexion'),
+        request('AR.15 Connexion du Responsable GED', 'POST', LOGIN, { body: login('ged_email', 'ged_password'), tests: [status(200)].join('\n') }),
+        request('AR.16 Nouvelle proposition', 'POST', AR_URL('propose'), { tests: [status(200)].join('\n') }),
+        logout('AR.17 Déconnexion'),
+        request('AR.18 Connexion du Directeur', 'POST', LOGIN, { body: login('director_email', 'director_password'), tests: [status(200)].join('\n') }),
+        request("AR.19 Confirmation de l'archivage", 'POST', AR_URL('confirm'), {
+            tests: [status(200), test('Archivé, lecture seule', "    const d = pm.response.json().data;\n    pm.expect(d.status).to.eql('archive');\n    pm.expect(d.archived_by).to.be.a('string');")].join('\n'),
+        }),
+        request('AR.20 Réouverture sans motif suffisant refusée', 'POST', AR_URL('reopen'), {
+            body: { reason: 'Court' },
+            tests: [status(422), fieldError('reason', '10 caractères')].join('\n'),
+        }),
+        request('AR.21 Réouverture exceptionnelle motivée', 'POST', AR_URL('reopen'), {
+            body: { reason: 'Correction demandée par le commissaire aux comptes (contrôle Postman)' },
+            tests: [status(200), test('Exercice redevenu clôturé', "    pm.expect(pm.response.json().data.status).to.eql('cloture');")].join('\n'),
+        }),
+        request('AR.22 Journal : archivage confirmé puis réouverture', 'GET', '/api/v1/admin/audit-logs?category=organisation', {
+            tests: [
+                status(200),
+                test('Événements journalisés', [
+                    '    const keys = pm.response.json().data.map(e => e.event.key);',
+                    "    pm.expect(keys).to.include.members(['archive.confirmed', 'archive.reopened', 'archive.refused']);",
+                ].join('\n')),
+            ].join('\n'),
+        }),
+        logout('AR.23 Déconnexion'),
+    ],
+);
+
+/* ---------------------------------------------------- dossiers permanents */
+
+const permanentFolder = folder(
+    'DOSSIERS PERMANENTS',
+    "Écran Dossiers permanents (maquette : vPermanent) : une ligne par client du périmètre, rubriques de 00_PERMANENT avec leur "
+        + "nombre de documents, recherche, clients inactifs, accès refusé au compte de la plateforme.",
+    [
+        request('DP.00 Cookie CSRF (Sanctum)', 'GET', '/sanctum/csrf-cookie', { tests: [status(204)].join('\n') }),
+        request("DP.00b Fermeture d'une session précédente", 'POST', '/api/v1/auth/logout', {
+            tests: test('Aucune session ouverte après cette requête (204 ou 401)', '    pm.expect(pm.response.code).to.be.oneOf([204, 401]);'),
+        }),
+        request('DP.01 Connexion du Responsable GED', 'POST', LOGIN, {
+            body: login('ged_email', 'ged_password'),
+            tests: [status(200), test('Portée du rôle exposée', "    pm.expect(pm.response.json().data.role.scope).to.eql('cabinet');")].join('\n'),
+        }),
+        request('DP.02 Dossiers permanents des clients', 'GET', '/api/v1/permanent-folders', {
+            tests: [
+                status(200),
+                test('Rubriques 01 à 06 avec leur nombre de documents', [
+                    '    const b = pm.response.json();',
+                    "    pm.expect(b.data).to.be.an('array').and.not.empty;",
+                    '    const row = b.data.find(r => r.folder_id !== null);',
+                    "    pm.expect(row.rubrics.map(r => r.code)).to.eql(['01', '02', '03', '04', '05', '06']);",
+                    "    row.rubrics.forEach(r => pm.expect(r.documents).to.be.a('number'));",
+                    "    pm.expect(row.client.is_active).to.eql(true);",
+                    '    pm.expect(b.meta.per_page).to.eql(25);',
+                    "    pm.collectionVariables.set('dp_client_code', row.client.code);",
+                ].join('\n')),
+            ].join('\n'),
+        }),
+        request('DP.03 Recherche par code client', 'GET', '/api/v1/permanent-folders?search={{dp_client_code}}', {
+            tests: [status(200), test('Client trouvé', "    pm.expect(pm.response.json().data.map(r => r.client.code)).to.include(pm.collectionVariables.get('dp_client_code'));")].join('\n'),
+        }),
+        request('DP.04 Avec les clients inactifs', 'GET', '/api/v1/permanent-folders?inactive=1', {
+            tests: [status(200), test('Au moins autant de clients', "    pm.expect(pm.response.json().meta.total).to.be.at.least(1);")].join('\n'),
+        }),
+        logout('DP.05 Déconnexion'),
+        request('DP.06 Connexion du Super Administrateur de la plateforme', 'POST', LOGIN, { body: login('platform_email', 'platform_password'), tests: [status(200)].join('\n') }),
+        request('DP.07 Aucun accès pour la plateforme', 'GET', '/api/v1/permanent-folders', { tests: [status(403)].join('\n') }),
+        logout('DP.08 Déconnexion'),
+    ],
+);
+
+/* -------------------------------------------------------------- paramètres */
+
+const settingsFolder = folder(
+    'PARAMÈTRES',
+    "Écran Paramètres (maquette : vSettings, décisions S1 à S4) : vue d'ensemble, réglages de dépôt (valeurs contrôlées, "
+        + "remis à l'état initial en fin de dossier), notifications réservées à l'Administrateur, testeur de nommage, type de "
+        + "document PM-TEST (créé une fois, puis désactivé), renommage d'une catégorie (rétabli ensuite).",
+    [
+        request('PA.00 Cookie CSRF (Sanctum)', 'GET', '/sanctum/csrf-cookie', { tests: [status(204)].join('\n') }),
+        request("PA.00b Fermeture d'une session précédente", 'POST', '/api/v1/auth/logout', {
+            tests: test('Aucune session ouverte après cette requête (204 ou 401)', '    pm.expect(pm.response.code).to.be.oneOf([204, 401]);'),
+        }),
+        request('PA.01 Connexion du Responsable GED', 'POST', LOGIN, { body: login('ged_email', 'ged_password'), tests: [status(200), profile('resp_ged', false)].join('\n') }),
+        request("PA.02 Vue d'ensemble des paramètres", 'GET', '/api/v1/settings', {
+            tests: [
+                status(200),
+                test('Sections documentaires, réglages et référentiels', [
+                    '    const b = pm.response.json();',
+                    '    pm.expect(b.can).to.eql({ manage: false, documentary: true });',
+                    "    pm.expect(b.settings).to.have.property('deposit.max_mb');",
+                    "    pm.expect(b.deposit.allowed).to.include('PDF');",
+                    "    pm.expect(b.deposit.refused).to.include('ZIP');",
+                    '    pm.expect(b.types.length).to.be.at.least(39);',
+                    "    pm.expect(b.targets.map(t => t.key)).to.include('perm/jur');",
+                    "    pm.collectionVariables.set('pa_max_mb', b.settings['deposit.max_mb']);",
+                    "    pm.collectionVariables.set('pa_multiple', b.settings['deposit.multiple']);",
+                    "    pm.collectionVariables.set('pa_category_id', b.categories[0].id);",
+                    "    pm.collectionVariables.set('pa_category_name', b.categories[0].name);",
+                    "    const t = b.types.find(x => x.code === 'PM-TEST');",
+                    "    pm.collectionVariables.set('pa_type_id', t ? t.id : '');",
+                ].join('\n')),
+            ].join('\n'),
+        }),
+        request('PA.03 Taille non admise refusée', 'PATCH', '/api/v1/settings', {
+            body: { settings: { 'deposit.max_mb': 300 } },
+            tests: [status(422), fieldError('deposit.max_mb', 'Valeur non admise')].join('\n'),
+        }),
+        request('PA.04 Notifications réservées à l\'Administrateur', 'PATCH', '/api/v1/settings', {
+            body: { settings: { 'notify.digest': true } },
+            tests: [status(403)].join('\n'),
+        }),
+        request('PA.05 Réglages de dépôt enregistrés', 'PATCH', '/api/v1/settings', {
+            body: { settings: { 'deposit.max_mb': 100, 'deposit.multiple': false } },
+            tests: [status(200), test('Valeurs enregistrées', "    const v = pm.response.json().settings;\n    pm.expect(v['deposit.max_mb']).to.eql(100);\n    pm.expect(v['deposit.multiple']).to.eql(false);")].join('\n'),
+        }),
+        request("PA.06 Retour à l'état initial", 'PATCH', '/api/v1/settings', {
+            pre: [
+                "const body = { settings: { 'deposit.max_mb': Number(pm.collectionVariables.get('pa_max_mb')) || 500, 'deposit.multiple': pm.collectionVariables.get('pa_multiple') !== 'false' } };",
+                "pm.request.body.raw = JSON.stringify(body);",
+            ].join('\n'),
+            body: { settings: {} },
+            tests: [status(200)].join('\n'),
+        }),
+        request('PA.07 Testeur de nommage', 'POST', '/api/v1/document-types/compute-name', {
+            body: { document_date: '2026-03-15', client_code: 'CLI-0001', type_code: 'FACT-ACH', tiers: 'Orange CI', label: 'Abonnement fibre mars', extension: 'pdf' },
+            tests: [status(200), test('Nom calculé (X4)', "    pm.expect(pm.response.json().file_name).to.eql('2026-03-15_CLI-0001_FACT-ACH_Orange-CI_Abonnement-fibre-mars.pdf');")].join('\n'),
+        }),
+        request('PA.08 Code de type invalide refusé', 'POST', '/api/v1/document-types', {
+            body: { document_category_id: '{{pa_category_id}}', code: 'PM_TEST', name: 'Type de contrôle Postman', target: 'perm/jur' },
+            tests: [status(422), fieldError('code', 'sans « _ »')].join('\n'),
+        }),
+        request('PA.09 Type PM-TEST (créé ou déjà présent)', 'POST', '/api/v1/document-types', {
+            body: { document_category_id: '{{pa_category_id}}', code: 'PM-TEST', name: 'Type de contrôle Postman', target: 'perm/jur', requires_validation: true },
+            tests: test('Créé (201) ou code déjà utilisé (422)', [
+                '    pm.expect(pm.response.code).to.be.oneOf([201, 422]);',
+                '    if (pm.response.code === 201) {',
+                "        pm.expect(pm.response.json().data.space).to.eql('client');",
+                "        pm.collectionVariables.set('pa_type_id', pm.response.json().data.id);",
+                '    } else {',
+                "        pm.expect(pm.response.json().errors.code.join(' ')).to.include('déjà utilisé');",
+                '    }',
+            ].join('\n')),
+        }),
+        request('PA.10 Le code ne change pas, le type est désactivé', 'PATCH', '/api/v1/document-types/{{pa_type_id}}', {
+            body: { name: 'Type de contrôle Postman', is_active: false },
+            tests: [status(200), test('Désactivé, code conservé', "    const d = pm.response.json().data;\n    pm.expect(d.code).to.eql('PM-TEST');\n    pm.expect(d.is_active).to.eql(false);")].join('\n'),
+        }),
+        request('PA.11 Type désactivé absent du dépôt guidé', 'GET', '/api/v1/explorer/types', {
+            tests: [status(200), test('PM-TEST absent', "    pm.expect(pm.response.json().data.map(t => t.code)).to.not.include('PM-TEST');")].join('\n'),
+        }),
+        request("PA.12 Renommage d'une catégorie", 'PATCH', '/api/v1/document-categories/{{pa_category_id}}', {
+            body: { name: 'Catégorie renommée par Postman' },
+            tests: [status(200), test('Nouveau nom', "    pm.expect(pm.response.json().data.name).to.eql('Catégorie renommée par Postman');")].join('\n'),
+        }),
+        request('PA.13 Nom de la catégorie rétabli', 'PATCH', '/api/v1/document-categories/{{pa_category_id}}', {
+            body: { name: '{{pa_category_name}}' },
+            tests: [status(200)].join('\n'),
+        }),
+        logout('PA.14 Déconnexion'),
+        request("PA.15 Connexion de l'administrateur", 'POST', LOGIN, { body: login('admin_email', 'admin_password'), tests: [status(200)].join('\n') }),
+        request('PA.16 Notifications réglées par l\'Administrateur', 'PATCH', '/api/v1/settings', {
+            body: { settings: { 'notify.digest': true } },
+            tests: [status(200), test('Synthèse activée', "    pm.expect(pm.response.json().settings['notify.digest']).to.eql(true);")].join('\n'),
+        }),
+        request('PA.17 Synthèse désactivée (état initial)', 'PATCH', '/api/v1/settings', {
+            body: { settings: { 'notify.digest': false } },
+            tests: [status(200)].join('\n'),
+        }),
+        logout('PA.18 Déconnexion'),
+    ],
+);
+
+/* ---------------------------------------------------------------- en-tête */
+
+const headerFolder = folder(
+    'EN-TÊTE',
+    "En-tête (maquette : renderHeader, décisions N1 à N3) : recherche globale dans le périmètre (documents, clients, "
+        + "dossiers), notifications internes du compte, lecture d'une notification et de toutes, compte de la plateforme.",
+    [
+        request('HD.00 Cookie CSRF (Sanctum)', 'GET', '/sanctum/csrf-cookie', { tests: [status(204)].join('\n') }),
+        request("HD.00b Fermeture d'une session précédente", 'POST', '/api/v1/auth/logout', {
+            tests: test('Aucune session ouverte après cette requête (204 ou 401)', '    pm.expect(pm.response.code).to.be.oneOf([204, 401]);'),
+        }),
+        request('HD.01 Connexion du Responsable GED', 'POST', LOGIN, { body: login('ged_email', 'ged_password'), tests: [status(200)].join('\n') }),
+        request('HD.02 Recherche globale : clients de test', 'GET', '/api/v1/search?q=POSTMAN', {
+            tests: [
+                status(200),
+                test('Trois familles de résultats, clients trouvés', [
+                    '    const b = pm.response.json();',
+                    "    pm.expect(b).to.include.all.keys('documents', 'clients', 'folders');",
+                    "    pm.expect(b.clients.length).to.be.at.least(1);",
+                    "    b.clients.forEach(c => pm.expect(c.name.toUpperCase()).to.include('POSTMAN'));",
+                ].join('\n')),
+            ].join('\n'),
+        }),
+        request('HD.03 Recherche globale : dossiers', 'GET', '/api/v1/search?q=TVA', {
+            tests: [status(200), test('Rubrique TVA trouvée', "    pm.expect(pm.response.json().folders.map(f => f.name)).to.include('01 TVA');")].join('\n'),
+        }),
+        request('HD.04 Recherche trop courte refusée', 'GET', '/api/v1/search?q=t', { tests: [status(422), fieldError('q', '2 caractères')].join('\n') }),
+        logout('HD.05 Déconnexion'),
+        request('HD.06 Connexion du responsable du département', 'POST', LOGIN, { body: login('dept_manager_email', 'dept_manager_password'), tests: [status(200)].join('\n') }),
+        request('HD.07 Notifications du compte', 'GET', '/api/v1/notifications', {
+            tests: [
+                status(200),
+                test('Liste et nombre de non lues', [
+                    '    const b = pm.response.json();',
+                    "    pm.expect(b.data).to.be.an('array');",
+                    "    pm.expect(b.unread).to.be.a('number');",
+                    "    if (b.data.length) { pm.expect(b.data[0]).to.include.all.keys('id', 'text', 'link', 'read', 'icon'); pm.collectionVariables.set('hd_notification_id', b.data[0].id); }",
+                ].join('\n')),
+            ].join('\n'),
+        }),
+        request('HD.08 Tout marquer comme lu', 'POST', '/api/v1/notifications/read-all', { tests: [status(200)].join('\n') }),
+        request('HD.09 Plus aucune notification non lue', 'GET', '/api/v1/notifications', {
+            tests: [status(200), test('Aucune non lue', '    pm.expect(pm.response.json().unread).to.eql(0);')].join('\n'),
+        }),
+        logout('HD.10 Déconnexion'),
+        request('HD.11 Connexion du Super Administrateur de la plateforme', 'POST', LOGIN, { body: login('platform_email', 'platform_password'), tests: [status(200)].join('\n') }),
+        request('HD.12 Recherche sans contenu pour la plateforme', 'GET', '/api/v1/search?q=POSTMAN', {
+            tests: [status(200), test('Aucun résultat', "    const b = pm.response.json();\n    pm.expect(b.documents).to.eql([]);\n    pm.expect(b.clients).to.eql([]);")].join('\n'),
+        }),
+        logout('HD.13 Déconnexion'),
+    ],
+);
+
+/* ------------------------------------------------- étape 1 : verrou, périmètre */
+
+const E1_DEPOSIT = (type, label, client = '{{e1_client_id}}') => ({
+    file: { key: 'files[]', src: 'fixtures/document-test.pdf' },
+    form: { space: 'client', client_id: client, document_type_id: '{{' + type + '}}', exercise: '{{e1_year}}', document_date: '{{e1_year}}-03-15', tiers: 'Orange CI', label },
+});
+
+const step1Folder = folder(
+    'MÉTADONNÉES, VERROU ET PÉRIMÈTRE',
+    "Étape 1 de la feuille de route (décisions L1 à L4, P1 à P5) : modification des métadonnées avec nom recalculé, "
+        + "document validé modifiable par son valideur, déplacement et corbeille réservés au Responsable GED avec motif ; "
+        + "accès nominatif « consultation » sur un client d'un autre département (visible, dépôt refusé), puis retrait. "
+        + "Clients et département de test créés à chaque exécution (préfixes POSTMAN et PM-). Lancer depuis docs/postman.",
+    [
+        request('E1.00 Cookie CSRF (Sanctum)', 'GET', '/sanctum/csrf-cookie', { tests: [status(204)].join('\n') }),
+        request("E1.00b Fermeture d'une session précédente", 'POST', '/api/v1/auth/logout', {
+            tests: test('Aucune session ouverte après cette requête (204 ou 401)', '    pm.expect(pm.response.code).to.be.oneOf([204, 401]);'),
+        }),
+        request('E1.01 Connexion du collaborateur (département de test)', 'POST', LOGIN, {
+            body: login('standard_email', 'standard_password'),
+            tests: [status(200), test('Département et compte conservés', [
+                '    const d = pm.response.json().data;',
+                "    pm.collectionVariables.set('e1_department_id', d.department.id);",
+                "    pm.collectionVariables.set('e1_collaborator_id', d.id);",
+                "    pm.collectionVariables.set('e1_year', new Date().getFullYear());",
+            ].join('\n'))].join('\n'),
+        }),
+        logout('E1.02 Déconnexion'),
+        request("E1.03 Connexion de l'administrateur", 'POST', LOGIN, { body: login('admin_email', 'admin_password'), tests: [status(200)].join('\n') }),
+        request('E1.04 Client de test suivi par le département', 'POST', '/api/v1/clients', {
+            pre: "pm.collectionVariables.set('e1_suffix', Date.now().toString(36).toUpperCase().slice(-6));",
+            body: { name: 'POSTMAN ETAPE1 {{e1_suffix}}', department_ids: ['{{e1_department_id}}'] },
+            tests: [status(201), test('Client créé', "    pm.collectionVariables.set('e1_client_id', pm.response.json().data.id);")].join('\n'),
+        }),
+        request('E1.05 Autre département', 'POST', '/api/v1/departments', {
+            body: { code: 'PM-E1{{e1_suffix}}', name: 'Postman · Étape 1 {{e1_suffix}}' },
+            tests: [status(201), test('Département créé', "    pm.collectionVariables.set('e1_other_department_id', pm.response.json().data.id);")].join('\n'),
+        }),
+        request('E1.06 Client hors du département du collaborateur', 'POST', '/api/v1/clients', {
+            body: { name: 'POSTMAN ETAPE1 AUTRE {{e1_suffix}}', department_ids: ['{{e1_other_department_id}}'] },
+            tests: [status(201), test('Client créé', "    pm.collectionVariables.set('e1_other_client_id', pm.response.json().data.id);")].join('\n'),
+        }),
+        logout('E1.07 Déconnexion'),
+        request('E1.08 Connexion du collaborateur', 'POST', LOGIN, { body: login('standard_email', 'standard_password'), tests: [status(200)].join('\n') }),
+        request('E1.09 Types du dépôt guidé', 'GET', '/api/v1/explorer/types', {
+            tests: [status(200), test('Types conservés', "    const t = pm.response.json().data;\n    pm.collectionVariables.set('e1_type_fact', t.find(x => x.code === 'FACT-ACH').id);\n    pm.collectionVariables.set('e1_type_tva', t.find(x => x.code === 'DECL-TVA').id);")].join('\n'),
+        }),
+        request('E1.10 Dépôt d\'une facture', 'POST', '/api/v1/documents', {
+            ...E1_DEPOSIT('e1_type_fact', 'Abonnement fibre'),
+            tests: [status(201), test('Document créé', "    pm.collectionVariables.set('e1_doc_id', pm.response.json().data[0].id);")].join('\n'),
+        }),
+        request('E1.11 Métadonnées modifiées, nom recalculé (L1)', 'PATCH', '/api/v1/documents/{{e1_doc_id}}', {
+            body: { tiers: 'MTN CI', amount: 52000 },
+            tests: [status(200), test('Tiers dans le nom, pas de nouvelle version', [
+                '    const d = pm.response.json().data;',
+                "    pm.expect(d.name).to.include('_MTN-CI_');",
+                '    pm.expect(d.amount).to.eql(52000);',
+                '    pm.expect(d.versions_count).to.eql(1);',
+            ].join('\n'))].join('\n'),
+        }),
+        request('E1.12 Dépôt d\'une déclaration de TVA (à valider)', 'POST', '/api/v1/documents', {
+            ...E1_DEPOSIT('e1_type_tva', 'TVA mars'),
+            tests: [status(201), test('En attente', "    const d = pm.response.json().data[0];\n    pm.expect(d.status).to.eql('attente');\n    pm.collectionVariables.set('e1_tva_id', d.id);")].join('\n'),
+        }),
+        request('E1.13 Accès refusé au client d\'un autre département', 'GET', '/api/v1/clients/{{e1_other_client_id}}', { tests: [status(403)].join('\n') }),
+        logout('E1.14 Déconnexion'),
+        request('E1.15 Connexion du responsable du département', 'POST', LOGIN, { body: login('dept_manager_email', 'dept_manager_password'), tests: [status(200)].join('\n') }),
+        request('E1.16 Validation de la déclaration', 'POST', '/api/v1/documents/{{e1_tva_id}}/approve', { tests: [status(200)].join('\n') }),
+        request('E1.17 Le valideur modifie un document validé (INC-07)', 'PATCH', '/api/v1/documents/{{e1_tva_id}}', {
+            body: { tiers: 'DGI' },
+            tests: [status(200), test('Toujours validé', "    pm.expect(pm.response.json().data.status).to.eql('valide');")].join('\n'),
+        }),
+        request('E1.18 Corbeille d\'un document validé refusée au responsable (L3)', 'DELETE', '/api/v1/documents/{{e1_tva_id}}', {
+            body: { reason: 'Essai de suppression Postman' },
+            tests: [status(403)].join('\n'),
+        }),
+        logout('E1.19 Déconnexion'),
+        request('E1.20 Connexion du Responsable GED', 'POST', LOGIN, { body: login('ged_email', 'ged_password'), tests: [status(200)].join('\n') }),
+        request('E1.21 Corbeille sans motif refusée (L3)', 'DELETE', '/api/v1/documents/{{e1_tva_id}}', {
+            tests: [status(422), fieldError('reason', 'obligatoire')].join('\n'),
+        }),
+        request('E1.22 Corbeille avec motif', 'DELETE', '/api/v1/documents/{{e1_tva_id}}', {
+            body: { reason: 'Doublon validé par erreur (contrôle Postman)' },
+            tests: [status(200)].join('\n'),
+        }),
+        logout('E1.23 Déconnexion'),
+        request("E1.24 Connexion de l'administrateur", 'POST', LOGIN, { body: login('admin_email', 'admin_password'), tests: [status(200)].join('\n') }),
+        request('E1.25 Accès « consultation » sur le client de l\'autre département (P1)', 'POST', '/api/v1/admin/access-grants', {
+            body: { user_id: '{{e1_collaborator_id}}', type: 'client', target_id: '{{e1_other_client_id}}', mode: 'consultation' },
+            tests: [status(201), test('Accès attribué', "    const d = pm.response.json().data;\n    pm.expect(d.mode_label).to.eql('Consultation');\n    pm.collectionVariables.set('e1_grant_id', d.id);")].join('\n'),
+        }),
+        request('E1.26 Second accès sur le même périmètre refusé', 'POST', '/api/v1/admin/access-grants', {
+            body: { user_id: '{{e1_collaborator_id}}', type: 'client', target_id: '{{e1_other_client_id}}', mode: 'depot' },
+            tests: [status(422), fieldError('target_id', 'déjà un accès')].join('\n'),
+        }),
+        logout('E1.27 Déconnexion'),
+        request('E1.28 Connexion du collaborateur', 'POST', LOGIN, { body: login('standard_email', 'standard_password'), tests: [status(200)].join('\n') }),
+        request('E1.29 Le client accordé est visible', 'GET', '/api/v1/clients/{{e1_other_client_id}}', { tests: [status(200)].join('\n') }),
+        request('E1.30 Dépôt refusé en mode consultation', 'POST', '/api/v1/documents', {
+            ...E1_DEPOSIT('e1_type_fact', 'Essai consultation', '{{e1_other_client_id}}'),
+            tests: [status(422), fieldError('folder_id', 'consultation seule')].join('\n'),
+        }),
+        logout('E1.31 Déconnexion'),
+        request("E1.32 Connexion de l'administrateur", 'POST', LOGIN, { body: login('admin_email', 'admin_password'), tests: [status(200)].join('\n') }),
+        request("E1.33 Retrait de l'accès", 'DELETE', '/api/v1/admin/access-grants/{{e1_grant_id}}', { tests: [status(200)].join('\n') }),
+        logout('E1.34 Déconnexion'),
+        request('E1.35 Connexion du collaborateur', 'POST', LOGIN, { body: login('standard_email', 'standard_password'), tests: [status(200)].join('\n') }),
+        request("E1.36 Le client n'est plus visible", 'GET', '/api/v1/clients/{{e1_other_client_id}}', { tests: [status(403)].join('\n') }),
+        logout('E1.37 Déconnexion'),
+    ],
+);
+
 /* ------------------------------------------------------- logo (étape C) */
 
 const logo = folder(
@@ -2120,6 +2743,13 @@ const collection = {
         rolesFolder,
         dashboardFolder,
         explorerFolder,
+        journalFolder,
+        validationsFolder,
+        archivesFolder,
+        permanentFolder,
+        settingsFolder,
+        headerFolder,
+        step1Folder,
     ],
 };
 
