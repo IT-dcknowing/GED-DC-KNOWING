@@ -50,6 +50,9 @@ enum AuditEvent: string
     case DocumentDeleted = 'document.deleted';
     case DocumentRestored = 'document.restored';
     case DocumentMetadataUpdated = 'document.metadata_updated';
+    case DocumentIntegrityFailed = 'document.integrity_failed';
+    case DocumentKeysRotated = 'admin.document-keys.rotated';
+    case DocumentsEncrypted = 'admin.documents.encrypted';
     case DocumentAccessDenied = 'document.access_denied';
     case DocumentSubmitted = 'document.submitted';
     case DocumentTakenInCharge = 'document.taken_in_charge';
@@ -117,6 +120,9 @@ enum AuditEvent: string
             self::DocumentDeleted => 'Suppression logique de document',
             self::DocumentRestored => 'Restauration de document',
             self::DocumentMetadataUpdated => 'Modification des métadonnées d\'un document',
+            self::DocumentIntegrityFailed => 'Fichier chiffré illisible ou altéré',
+            self::DocumentKeysRotated => 'Rotation des clés de chiffrement des documents',
+            self::DocumentsEncrypted => 'Chiffrement des documents existants',
             self::DocumentAccessDenied => 'Accès refusé à un document',
             self::DocumentSubmitted => 'Soumission à validation',
             self::DocumentTakenInCharge => 'Prise en charge pour vérification',

@@ -32,5 +32,9 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <!-- Clés de chiffrement des documents RÉSERVÉES AUX TESTS (jamais utilisées ailleurs). -->
+        <env name="GED_DOCUMENT_KEYS" value="test1:aqAbJzM2Uev+5IEKVh7/YO/XuNSk1LRwzwlzMFEEhJc=,test2:v2CIMmNaO0hN+gqzNPxyBrQTiT/6x7uYcgc8vpLAkME="/>
+        <env name="GED_DOCUMENT_ACTIVE_KEY" value="test1"/>
+        <env name="GED_DOCUMENT_INDEX_KEY" value="V4lH2RnuV70aMZygRVKzoOGZQo4zm12itEEm+JqbzCY="/>
     </php>
 </phpunit>

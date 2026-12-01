@@ -8,14 +8,17 @@ use App\Http\Resources\DocumentVersionResource;
 use App\Models\Document;
 use App\Models\DocumentVersion;
 use App\Models\Folder;
+use App\Services\Documents\Crypto\DocumentIntegrityException;
 use App\Services\Organisation\DocumentService;
 use App\Services\Organisation\DocumentStorageService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\HeaderUtils;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Documents de l'Explorateur (lot 3.2) : dépôt guidé, fiche, visionneuse, téléchargement, déplacement,
@@ -76,7 +79,7 @@ class DocumentController extends Controller
     /**
      * Visionneuse : fichier affiché dans le navigateur (formats sûrs uniquement).
      */
-    public function preview(Request $request, Document $document): BinaryFileResponse|JsonResponse
+    public function preview(Request $request, Document $document): StreamedResponse|JsonResponse
     {
         Gate::authorize('view', $document);
         $version = $document->currentVersion;
@@ -85,25 +88,17 @@ class DocumentController extends Controller
             return response()->json(['message' => 'Aperçu indisponible pour ce format : téléchargez le document.', 'code' => 'PREVIEW_UNAVAILABLE'], 422);
         }
 
-        $this->documents->logAccess($document, $request->user(), false);
-
-        $headers = [
-            'Content-Type' => $version->mime_type,
-            'Content-Disposition' => 'inline; filename="'.addslashes($document->stored_name).'"',
-            'X-Content-Type-Options' => 'nosniff',
-            'Cache-Control' => 'private, no-store',
-        ];
-
+        $headers = [];
         // La visionneuse PDF intégrée du navigateur ne s'affiche pas dans un document « sandbox » :
         // la politique stricte s'applique aux images et au texte.
         if ($version->mime_type !== 'application/pdf') {
             $headers['Content-Security-Policy'] = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox";
         }
 
-        return response()->file($this->storage->absolutePath($version->storage_path), $headers);
+        return $this->streamVersion($request, $document, $version->setRelation('document', $document), HeaderUtils::DISPOSITION_INLINE, $document->stored_name, false, $headers);
     }
 
-    public function download(Request $request, Document $document): BinaryFileResponse|JsonResponse
+    public function download(Request $request, Document $document): StreamedResponse|JsonResponse
     {
         Gate::authorize('download', $document);
         $version = $document->currentVersion;
@@ -112,13 +107,50 @@ class DocumentController extends Controller
             return response()->json(['message' => 'Le fichier est introuvable.', 'code' => 'FILE_MISSING'], 404);
         }
 
-        $this->documents->logAccess($document, $request->user(), true);
+        return $this->streamVersion($request, $document, $version->setRelation('document', $document), HeaderUtils::DISPOSITION_ATTACHMENT, $document->stored_name, true);
+    }
 
-        return response()->download($this->storage->absolutePath($version->storage_path), $document->stored_name, [
+    /**
+     * Restitution sécurisée d'un fichier (exigence du 01/12/2026) : déchiffrement en flux côté
+     * serveur, après authentification et contrôle des droits (déjà faits par l'appelant). L'en-tête
+     * et le premier bloc sont vérifiés AVANT d'envoyer la réponse ; un bloc altéré plus loin
+     * interrompt l'envoi (le navigateur constate un transfert incomplet). Chaque refus est journalisé.
+     *
+     * @param  array<string, string>  $extraHeaders
+     */
+    private function streamVersion(Request $request, Document $document, DocumentVersion $version, string $disposition, string $fileName, bool $download, array $extraHeaders = []): StreamedResponse|JsonResponse
+    {
+        try {
+            $this->storage->assertReadable($version);
+        } catch (DocumentIntegrityException $e) {
+            $this->documents->logIntegrityFailure($document, $version, $request->user(), $e->getMessage());
+
+            return response()->json([
+                'message' => 'Le fichier stocké est illisible ou a été altéré : il ne peut pas être restitué. Le Responsable GED est invité à vérifier les sauvegardes.',
+                'code' => 'FILE_INTEGRITY',
+            ], 409);
+        }
+
+        $this->documents->logAccess($document, $request->user(), $download, $download && $version->id !== $document->current_version_id ? $version : null);
+
+        $headers = $extraHeaders + [
             'Content-Type' => $version->mime_type,
+            'Content-Length' => (string) $version->size_bytes,
+            'Content-Disposition' => HeaderUtils::makeDisposition($disposition, $fileName, Str::ascii($fileName) ?: 'document'),
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'private, no-store',
-        ]);
+        ];
+
+        return response()->stream(function () use ($document, $version, $request) {
+            try {
+                $this->storage->stream($version, function (string $chunk) {
+                    echo $chunk;
+                    flush();
+                });
+            } catch (DocumentIntegrityException $e) {
+                $this->documents->logIntegrityFailure($document, $version, $request->user(), $e->getMessage());
+            }
+        }, 200, $headers);
     }
 
     /**
@@ -202,7 +234,7 @@ class DocumentController extends Controller
     /**
      * Téléchargement d'une version de l'historique (documents.download, journalisé).
      */
-    public function downloadVersion(Request $request, Document $document, int $version): BinaryFileResponse|JsonResponse
+    public function downloadVersion(Request $request, Document $document, int $version): StreamedResponse|JsonResponse
     {
         Gate::authorize('download', $document);
         $item = $document->versions()->whereKey($version)->firstOrFail()->setRelation('document', $document);
@@ -211,13 +243,7 @@ class DocumentController extends Controller
             return response()->json(['message' => 'Le fichier est introuvable.', 'code' => 'FILE_MISSING'], 404);
         }
 
-        $this->documents->logAccess($document, $request->user(), true, $item);
-
-        return response()->download($this->storage->absolutePath($item->storage_path), $this->versionFileName($item), [
-            'Content-Type' => $item->mime_type,
-            'X-Content-Type-Options' => 'nosniff',
-            'Cache-Control' => 'private, no-store',
-        ]);
+        return $this->streamVersion($request, $document, $item, HeaderUtils::DISPOSITION_ATTACHMENT, $this->versionFileName($item), true);
     }
 
     /**

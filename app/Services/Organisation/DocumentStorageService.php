@@ -2,6 +2,9 @@
 
 namespace App\Services\Organisation;
 
+use App\Models\DocumentVersion;
+use App\Services\Documents\Crypto\DocumentCipher;
+use App\Services\Documents\Crypto\DocumentIntegrityException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -39,29 +42,107 @@ class DocumentStorageService
         'txt' => ['text/plain'],
     ];
 
+    public function __construct(private readonly DocumentCipher $cipher) {}
+
     /**
-     * Contrôle puis enregistre un fichier.
+     * Contrôle puis enregistre un fichier, CHIFFRÉ (exigence du 01/12/2026) : le fichier reçu par
+     * PHP est chiffré en flux directement vers le disque privé ; aucune copie en clair n'est écrite
+     * dans storage. Le fichier temporaire de PHP est supprimé dès le chiffrement terminé.
      *
-     * @return array{storage_path: string, original_name: string, mime_type: string, extension: string, size_bytes: int, sha256: string}
+     * @return array<string, mixed>
      */
     public function store(UploadedFile $file, int $companyId): array
     {
         $extension = $this->check($file);
         $mime = $this->detectMime($file);
-        $sha256 = (string) hash_file('sha256', $file->getRealPath());
+        $source = (string) $file->getRealPath();
+        $hmac = $this->cipher->contentHmac($source, $companyId);
+        $size = (int) $file->getSize();
 
-        $path = Storage::disk(self::DISK)->putFileAs('documents/'.$companyId, $file, Str::uuid()->toString().'.'.$extension);
+        // Nom sans extension métier : rien sur le disque ne révèle le format ni le contenu.
+        $path = 'documents/'.$companyId.'/'.Str::uuid()->toString().'.gedenc';
+        $disk = Storage::disk(self::DISK);
+        $disk->makeDirectory('documents/'.$companyId);
+
+        try {
+            $keys = $this->cipher->encryptFile($source, $disk->path($path), $companyId, $path);
+        } catch (\Throwable $e) {
+            $disk->delete($path);
+
+            throw $e;
+        }
+
+        @unlink($source);
 
         return [
+            'company_id' => $companyId,
             'storage_path' => $path,
             'original_name' => Str::limit($file->getClientOriginalName(), 250, ''),
             'mime_type' => $mime,
             'extension' => $extension,
-            'size_bytes' => (int) $file->getSize(),
-            'sha256' => $sha256,
+            'size_bytes' => $size,
+            'sha256' => null,
+            'content_hmac' => $hmac,
+            'encryption' => DocumentCipher::FORMAT,
+            'key_id' => $keys['key_id'],
+            'wrapped_key' => $keys['wrapped_key'],
         ];
     }
 
+    /**
+     * Contrôle préalable avant d'envoyer les en-têtes : en-tête et premier bloc vérifiés.
+     *
+     * @throws DocumentIntegrityException
+     */
+    public function assertReadable(DocumentVersion $version): void
+    {
+        $this->stream($version, null, 1);
+    }
+
+    /**
+     * Restitue le contenu en clair, bloc par bloc, uniquement côté serveur. Fichier antérieur au
+     * chiffrement (« none ») : lu tel quel en attendant sa migration (ged:documents-encrypt).
+     *
+     * @param  callable(string): void|null  $emit
+     *
+     * @throws DocumentIntegrityException
+     */
+    public function stream(DocumentVersion $version, ?callable $emit, ?int $maxBlocks = null): void
+    {
+        $path = Storage::disk(self::DISK)->path($version->storage_path);
+        $companyId = (int) ($version->company_id ?? $version->document?->company_id);
+
+        if ($version->isEncrypted()) {
+            $this->cipher->decryptFile($path, (string) $version->key_id, (string) $version->wrapped_key, $companyId, $version->storage_path, $emit, $maxBlocks);
+
+            return;
+        }
+
+        $in = @fopen($path, 'rb');
+        if ($in === false) {
+            throw new DocumentIntegrityException('Fichier introuvable.');
+        }
+
+        try {
+            $blocks = 0;
+            while (! feof($in)) {
+                $chunk = fread($in, 1048576);
+                if ($chunk === false || $chunk === '') {
+                    break;
+                }
+                if ($emit !== null) {
+                    $emit($chunk);
+                }
+                if ($maxBlocks !== null && ++$blocks >= $maxBlocks) {
+                    break;
+                }
+            }
+        } finally {
+            fclose($in);
+        }
+    }
+
+    /** Chemin sur le disque (commandes de migration et de vérification uniquement). */
     public function absolutePath(string $storagePath): string
     {
         return Storage::disk(self::DISK)->path($storagePath);

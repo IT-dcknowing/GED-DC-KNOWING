@@ -1,0 +1,281 @@
+<?php
+
+namespace App\Services\Documents\Crypto;
+
+use RuntimeException;
+
+/**
+ * Chiffrement authentifié des documents (exigence de sécurité du 01/12/2026).
+ *
+ * Format « GEDENC1 » (fichier sur le disque) :
+ *   en-tête (21 octets) : « GEDENC1\0 » (8) | version (1) | taille des blocs (4, gros-boutiste) | préfixe de nonce (8)
+ *   puis des blocs : chiffré AES-256-GCM (≤ taille des blocs) | étiquette (16)
+ *
+ * - Clé du fichier (DEK) : 32 octets aléatoires, jamais stockée en clair ; « emballée » en
+ *   AES-256-GCM avec la clé de la compagnie, dérivée par HKDF-SHA256 de la clé maîtresse.
+ * - Nonce d'un bloc : préfixe aléatoire du fichier (8) | numéro du bloc (4) : jamais réutilisé.
+ * - Données associées d'un bloc : en-tête | numéro | drapeau « dernier bloc » | compagnie | chemin.
+ *   Un bloc modifié, réordonné, supprimé, un fichier tronqué, échangé avec un autre document ou
+ *   déplacé vers une autre compagnie est refusé : aucun octet n'est rendu pour un bloc invalide.
+ * - Traitement en flux : mémoire constante, contenu restitué à l'octet près (tous formats).
+ */
+class DocumentCipher
+{
+    public const FORMAT = 'gedenc1-aes256gcm';
+
+    private const MAGIC = "GEDENC1\0";
+
+    private const VERSION = 1;
+
+    private const HEADER_LENGTH = 21;
+
+    private const TAG_LENGTH = 16;
+
+    private const CIPHER = 'aes-256-gcm';
+
+    public function __construct(private readonly KeyProvider $keys) {}
+
+    /**
+     * Chiffre un fichier source vers un fichier destination (ouvert en création exclusive).
+     *
+     * @return array{key_id: string, wrapped_key: string}
+     */
+    public function encryptFile(string $source, string $destination, int $companyId, string $storagePath): array
+    {
+        $keyId = $this->keys->activeKeyId();
+        $dek = random_bytes(32);
+        $chunkSize = $this->chunkSize();
+        $header = self::MAGIC.chr(self::VERSION).pack('N', $chunkSize).random_bytes(8);
+        $context = $this->context($companyId, $storagePath);
+
+        $in = fopen($source, 'rb');
+        $out = fopen($destination, 'xb');
+
+        if ($in === false || $out === false) {
+            throw new RuntimeException('Chiffrement : fichier source ou destination inaccessible.');
+        }
+
+        try {
+            fwrite($out, $header);
+            $index = 0;
+            $current = $this->readFull($in, $chunkSize);
+
+            while (true) {
+                $next = $this->readFull($in, $chunkSize);
+                $final = $next === '';
+                $tag = '';
+                $cipher = openssl_encrypt($current, self::CIPHER, $dek, OPENSSL_RAW_DATA, $this->nonce($header, $index), $tag,
+                    $this->aad($header, $index, $final, $context), self::TAG_LENGTH);
+
+                if ($cipher === false) {
+                    throw new RuntimeException('Chiffrement : échec d\'OpenSSL.');
+                }
+
+                fwrite($out, $cipher.$tag);
+
+                if ($final) {
+                    break;
+                }
+
+                $current = $next;
+                $index++;
+            }
+        } finally {
+            fclose($in);
+            fclose($out);
+        }
+
+        $wrapped = $this->wrap($dek, $keyId, $companyId);
+        sodium_memzero($dek);
+
+        return ['key_id' => $keyId, 'wrapped_key' => $wrapped];
+    }
+
+    /**
+     * Déchiffre en flux : chaque bloc n'est transmis qu'après vérification de son étiquette.
+     *
+     * @param  callable(string): void|null  $emit  reçoit les blocs en clair (null : vérification seule)
+     * @param  int|null  $maxBlocks  arrêt après ce nombre de blocs (contrôle préalable rapide)
+     *
+     * @throws DocumentIntegrityException
+     */
+    public function decryptFile(string $path, string $keyId, string $wrappedKey, int $companyId, string $storagePath, ?callable $emit, ?int $maxBlocks = null): void
+    {
+        $in = @fopen($path, 'rb');
+
+        if ($in === false) {
+            throw new DocumentIntegrityException('Fichier chiffré introuvable.');
+        }
+
+        try {
+            $header = $this->readFull($in, self::HEADER_LENGTH);
+
+            if (strlen($header) !== self::HEADER_LENGTH || ! str_starts_with($header, self::MAGIC) || ord($header[8]) !== self::VERSION) {
+                throw new DocumentIntegrityException('En-tête du fichier chiffré invalide.');
+            }
+
+            $chunkSize = unpack('N', substr($header, 9, 4))[1];
+
+            if ($chunkSize < 16 || $chunkSize > 64 * 1024 * 1024) {
+                throw new DocumentIntegrityException('Taille de bloc invalide.');
+            }
+
+            $dek = $this->unwrap($wrappedKey, $keyId, $companyId);
+            $context = $this->context($companyId, $storagePath);
+            $blockSize = $chunkSize + self::TAG_LENGTH;
+            $index = 0;
+            $current = $this->readFull($in, $blockSize);
+
+            try {
+                while (true) {
+                    if (strlen($current) < self::TAG_LENGTH) {
+                        throw new DocumentIntegrityException('Fichier chiffré tronqué.');
+                    }
+
+                    $next = $this->readFull($in, $blockSize);
+                    $final = $next === '';
+                    $plain = openssl_decrypt(substr($current, 0, -self::TAG_LENGTH), self::CIPHER, $dek, OPENSSL_RAW_DATA,
+                        $this->nonce($header, $index), substr($current, -self::TAG_LENGTH), $this->aad($header, $index, $final, $context));
+
+                    if ($plain === false) {
+                        throw new DocumentIntegrityException('Bloc chiffré altéré, déplacé ou clé incorrecte.');
+                    }
+
+                    if ($emit !== null) {
+                        $emit($plain);
+                    }
+
+                    $index++;
+
+                    if ($final || ($maxBlocks !== null && $index >= $maxBlocks)) {
+                        break;
+                    }
+
+                    $current = $next;
+                }
+            } finally {
+                sodium_memzero($dek);
+            }
+        } finally {
+            fclose($in);
+        }
+    }
+
+    /**
+     * Ré-emballe une clé de fichier avec la clé maîtresse active (rotation, sans réécrire le fichier).
+     *
+     * @return array{key_id: string, wrapped_key: string}
+     */
+    public function rewrap(string $wrappedKey, string $keyId, int $companyId): array
+    {
+        $dek = $this->unwrap($wrappedKey, $keyId, $companyId);
+        $active = $this->keys->activeKeyId();
+        $wrapped = $this->wrap($dek, $active, $companyId);
+        sodium_memzero($dek);
+
+        return ['key_id' => $active, 'wrapped_key' => $wrapped];
+    }
+
+    /**
+     * Empreinte anti-doublon (choix 3) : HMAC-SHA256 avec une clé propre à la compagnie.
+     */
+    public function contentHmac(string $path, int $companyId): string
+    {
+        $key = hash_hkdf('sha256', $this->keys->indexKey(), 32, 'ged-document-index|company:'.$companyId);
+
+        return (string) hash_hmac_file('sha256', $path, $key);
+    }
+
+    private function wrap(string $dek, string $keyId, int $companyId): string
+    {
+        $nonce = random_bytes(12);
+        $tag = '';
+        $cipher = openssl_encrypt($dek, self::CIPHER, $this->companyKey($keyId, $companyId), OPENSSL_RAW_DATA, $nonce, $tag,
+            $this->wrapAad($keyId, $companyId), self::TAG_LENGTH);
+
+        if ($cipher === false) {
+            throw new RuntimeException('Chiffrement : échec de l\'emballage de la clé.');
+        }
+
+        return base64_encode($nonce.$cipher.$tag);
+    }
+
+    private function unwrap(string $wrappedKey, string $keyId, int $companyId): string
+    {
+        $raw = base64_decode($wrappedKey, true);
+
+        if ($raw === false || strlen($raw) !== 12 + 32 + self::TAG_LENGTH) {
+            throw new DocumentIntegrityException('Clé de fichier emballée invalide.');
+        }
+
+        try {
+            $companyKey = $this->companyKey($keyId, $companyId);
+        } catch (RuntimeException $e) {
+            throw new DocumentIntegrityException($e->getMessage(), previous: $e);
+        }
+
+        $dek = openssl_decrypt(substr($raw, 12, 32), self::CIPHER, $companyKey, OPENSSL_RAW_DATA, substr($raw, 0, 12),
+            substr($raw, -self::TAG_LENGTH), $this->wrapAad($keyId, $companyId));
+
+        if ($dek === false) {
+            throw new DocumentIntegrityException('Clé de fichier impossible à déballer (compagnie ou clé maîtresse incorrecte).');
+        }
+
+        return $dek;
+    }
+
+    /** Clé de compagnie (choix 2) : HKDF-SHA256 de la clé maîtresse et de l'identifiant de compagnie. */
+    private function companyKey(string $keyId, int $companyId): string
+    {
+        return hash_hkdf('sha256', $this->keys->masterKey($keyId), 32, 'ged-document-kek|company:'.$companyId);
+    }
+
+    private function wrapAad(string $keyId, int $companyId): string
+    {
+        return 'ged-dek|v1|company:'.$companyId.'|key:'.$keyId;
+    }
+
+    private function context(int $companyId, string $storagePath): string
+    {
+        return '|company:'.$companyId.'|path:'.$storagePath;
+    }
+
+    private function nonce(string $header, int $index): string
+    {
+        return substr($header, 13, 8).pack('N', $index);
+    }
+
+    private function aad(string $header, int $index, bool $final, string $context): string
+    {
+        return $header.pack('N', $index).($final ? "\x01" : "\x00").$context;
+    }
+
+    private function chunkSize(): int
+    {
+        $size = (int) config('documents.chunk_size', 1048576);
+
+        return max(16, min($size, 64 * 1024 * 1024));
+    }
+
+    /**
+     * Lit exactement $length octets (moins à la fin du fichier) : fread peut rendre moins.
+     *
+     * @param  resource  $handle
+     */
+    private function readFull($handle, int $length): string
+    {
+        $data = '';
+
+        while (strlen($data) < $length && ! feof($handle)) {
+            $chunk = fread($handle, $length - strlen($data));
+
+            if ($chunk === false || $chunk === '') {
+                break;
+            }
+
+            $data .= $chunk;
+        }
+
+        return $data;
+    }
+}

@@ -126,8 +126,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
         Route::post('/documents', [DocumentController::class, 'store'])->name('documents.store');
         Route::get('/documents/{document}', [DocumentController::class, 'show'])->name('documents.show');
-        Route::get('/documents/{document}/preview', [DocumentController::class, 'preview'])->name('documents.preview');
-        Route::get('/documents/{document}/download', [DocumentController::class, 'download'])->name('documents.download');
+        Route::get('/documents/{document}/preview', [DocumentController::class, 'preview'])->middleware('throttle:document-files')->name('documents.preview');
+        Route::get('/documents/{document}/download', [DocumentController::class, 'download'])->middleware('throttle:document-files')->name('documents.download');
         Route::post('/documents/{document}/move', [DocumentController::class, 'move'])->name('documents.move');
         // INC-07 : modification des métadonnées (date, tiers, libellé, montant), nom recalculé.
         Route::patch('/documents/{document}', [DocumentController::class, 'update'])->name('documents.update');
@@ -157,7 +157,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         // Lot 3.3 : historique des versions, nouvelle version (documents.edit), téléchargement d'une version.
         Route::get('/documents/{document}/versions', [DocumentController::class, 'versions'])->name('documents.versions');
         Route::post('/documents/{document}/versions', [DocumentController::class, 'addVersion'])->name('documents.versions.store');
-        Route::get('/documents/{document}/versions/{version}/download', [DocumentController::class, 'downloadVersion'])->whereNumber('version')->name('documents.versions.download');
+        Route::get('/documents/{document}/versions/{version}/download', [DocumentController::class, 'downloadVersion'])->whereNumber('version')->middleware('throttle:document-files')->name('documents.versions.download');
         // Lot 3.6 : suppression logique et restauration depuis la corbeille (documents.delete).
         Route::delete('/documents/{document}', [DocumentController::class, 'destroy'])->name('documents.destroy');
         Route::post('/documents/{id}/restore', [DocumentController::class, 'restore'])->whereNumber('id')->name('documents.restore');

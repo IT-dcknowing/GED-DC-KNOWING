@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\User;
+use App\Services\Documents\Crypto\KeyProvider;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
@@ -18,7 +19,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Chiffrement des documents : fournisseur de clés interchangeable (config/documents.php).
+        $this->app->bind(KeyProvider::class, fn ($app) => $app->make(config('documents.key_provider')));
     }
 
     /**
@@ -59,5 +61,10 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('password-update', fn (Request $request) => Limit::perMinute(5)
             ->by('password-update|'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
+
+        // Aperçus et téléchargements (choix 6 du 01/12/2026, constat F7) : 120 fichiers par minute
+        // et par compte, pour freiner l'aspiration massive de documents.
+        RateLimiter::for('document-files', fn (Request $request) => Limit::perMinute(120)
+            ->by('document-files|'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
     }
 }

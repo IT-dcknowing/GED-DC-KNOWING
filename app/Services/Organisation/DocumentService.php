@@ -11,6 +11,7 @@ use App\Models\DocumentType;
 use App\Models\DocumentVersion;
 use App\Models\Folder;
 use App\Models\User;
+use App\Services\Documents\Crypto\DocumentCipher;
 use App\Services\Security\AuditLogger;
 use App\Support\DocumentTree;
 use Illuminate\Http\UploadedFile;
@@ -35,6 +36,7 @@ class DocumentService
         private readonly DocumentValidationService $validation,
         private readonly CompanySettingsService $settings,
         private readonly NotificationService $notifications,
+        private readonly DocumentCipher $cipher,
     ) {}
 
     /**
@@ -106,7 +108,7 @@ class DocumentService
         // Tous les fichiers sont contrôlés avant d'en enregistrer un seul.
         foreach ($files as $file) {
             $this->storage->check($file, $maxBytes);
-            $this->ensureNotDuplicate($folder, (string) hash_file('sha256', $file->getRealPath()));
+            $this->ensureNotDuplicate($folder, (string) $file->getRealPath());
         }
 
         $documents = [];
@@ -206,15 +208,19 @@ class DocumentService
             throw ValidationException::withMessages(['file' => 'Votre accès à ce dossier est en consultation seule : aucune nouvelle version n\'est possible.']);
         }
 
-        $sha256 = (string) hash_file('sha256', $file->getRealPath());
+        $source = (string) $file->getRealPath();
+        $current = $document->currentVersion;
+        $identical = $current?->content_hmac !== null
+            ? hash_equals((string) $current->content_hmac, $this->cipher->contentHmac($source, (int) $document->company_id))
+            : $current?->sha256 !== null && hash_equals((string) $current->sha256, (string) hash_file('sha256', $source));
 
-        if ($document->currentVersion?->sha256 === $sha256) {
+        if ($identical) {
             throw ValidationException::withMessages(['file' => 'Ce fichier est identique à la version courante.']);
         }
 
         try {
             $this->storage->check($file, $this->settings->maxBytes((int) $document->company_id));
-            $this->ensureNotDuplicate($folder, $sha256);
+            $this->ensureNotDuplicate($folder, $source);
         } catch (ValidationException $e) {
             // Les contrôles du dépôt parlent de « files » : ici, le champ s'appelle « file ».
             throw ValidationException::withMessages(['file' => collect($e->errors())->flatten()->first()]);
@@ -400,6 +406,19 @@ class DocumentService
         return $document;
     }
 
+    /**
+     * Fichier illisible ou altéré (exigence du 01/12/2026) : journalisé sans contenu ni clé.
+     */
+    public function logIntegrityFailure(Document $document, DocumentVersion $version, User $actor, string $reason): void
+    {
+        $this->audit->log(AuditEvent::DocumentIntegrityFailed, false, details: [
+            'document' => $document->auditReference(),
+            'version' => $version->version_number,
+            'key_id' => $version->key_id,
+            'reason' => mb_substr($reason, 0, 200),
+        ], actor: $actor);
+    }
+
     public function logAccess(Document $document, User $actor, bool $download, ?DocumentVersion $version = null): void
     {
         $this->audit->log($download ? AuditEvent::DocumentDownloaded : AuditEvent::DocumentViewed, true, details: array_filter([
@@ -461,9 +480,20 @@ class DocumentService
         }
     }
 
-    private function ensureNotDuplicate(Folder $folder, string $sha256): void
+    /**
+     * Doublon dans le dossier : empreinte HMAC propre à la compagnie (choix 3) ; SHA-256 en clair
+     * seulement pour les fichiers antérieurs pas encore migrés.
+     */
+    private function ensureNotDuplicate(Folder $folder, string $path): void
     {
-        $exists = DocumentVersion::query()->where('sha256', $sha256)
+        $hmac = $this->cipher->contentHmac($path, (int) $folder->company_id);
+        $legacy = DocumentVersion::query()->whereNull('content_hmac')->whereNotNull('sha256')
+            ->whereHas('document', fn ($q) => $q->where('folder_id', $folder->id))->exists();
+        $sha256 = $legacy ? (string) hash_file('sha256', $path) : null;
+
+        $exists = DocumentVersion::query()
+            ->where(fn ($q) => $q->where('content_hmac', $hmac)
+                ->when($sha256, fn ($q) => $q->orWhere(fn ($l) => $l->whereNull('content_hmac')->where('sha256', $sha256))))
             ->whereHas('document', fn ($q) => $q->where('folder_id', $folder->id))
             ->exists();
 
