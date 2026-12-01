@@ -13,3 +13,9 @@ Artisan::command('inspire', function () {
 | pour chaque client actif le 1er janvier. Commande rejouable sans doublon.
 */
 Schedule::command('ged:exercises-open')->yearlyOn(1, 1, '00:05')->withoutOverlapping();
+
+/*
+| Synthèse hebdomadaire (Paramètres : notify.digest, décision N3) : chaque lundi à 7 h,
+| pour les compagnies qui l'ont activée.
+*/
+Schedule::command('ged:weekly-digest')->weeklyOn(1, '07:00')->withoutOverlapping();

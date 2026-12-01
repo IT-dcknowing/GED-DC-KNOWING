@@ -23,7 +23,8 @@ class UserResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'email' => $this->email,
-            'role' => $this->roleKey() ? ['key' => $this->roleKey(), 'label' => $this->roleLabel()] : null,
+            // Portée : cabinet, departement ou nominatif (affichage des modules selon le périmètre).
+            'role' => $this->roleKey() ? ['key' => $this->roleKey(), 'label' => $this->roleLabel(), 'scope' => $this->roleScope()] : null,
             'permissions' => $this->getAllPermissions()->pluck('name')->sort()->values(),
             'department' => $this->department ? [
                 'id' => $this->department->id,

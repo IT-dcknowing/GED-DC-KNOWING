@@ -17,7 +17,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  *
  * Statuts : actif, clôturé (lecture seule, réouverture motivée possible), archivé (lot 5.1).
  */
-#[Fillable(['client_id', 'company_id', 'folder_id', 'annee', 'statut', 'date_cloture', 'cloture_par', 'created_by'])]
+#[Fillable(['client_id', 'company_id', 'folder_id', 'annee', 'statut', 'date_cloture', 'cloture_par', 'created_by',
+    'archive_proposed_by', 'archive_proposed_at', 'archived_by', 'archived_at'])]
 class Exercise extends Model
 {
     use BelongsToCompany;
@@ -35,6 +36,8 @@ class Exercise extends Model
             'annee' => 'integer',
             'date_cloture' => 'date',
             'reopened_at' => 'datetime',
+            'archive_proposed_at' => 'datetime',
+            'archived_at' => 'datetime',
         ];
     }
 
@@ -67,6 +70,28 @@ class Exercise extends Model
     /**
      * @return BelongsTo<User, $this>
      */
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function archiveProposer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'archive_proposed_by');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function archiver(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'archived_by');
+    }
+
+    /** Vrai si une proposition d'archivage attend sa confirmation. */
+    public function hasArchiveProposal(): bool
+    {
+        return $this->statut === self::STATUT_CLOTURE && $this->archive_proposed_by !== null;
+    }
+
     public function reopenedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reopened_by');

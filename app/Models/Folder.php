@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\FolderKind;
 use App\Models\Concerns\BelongsToCompany;
+use App\Services\Organisation\PerimeterService;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -118,13 +119,35 @@ class Folder extends Model
      */
     public function scopeVisibleTo(Builder $query, User $user): void
     {
-        $granted = $user->getAllPermissions()->pluck('name')->all();
+        // Navigation : les dossiers parents d'un dossier ouvert par un accès nominatif sont visibles.
+        self::applyPerimeter($query, $user, true);
+    }
 
-        $query->where(function (Builder $query) use ($user) {
-            $query->where('space', 'cabinet')
-                ->orWhere(fn (Builder $sub) => $sub->where('space', 'client')
-                    ->whereIn('client_id', Client::query()->visibleTo($user)->select('id')));
-        })->where(fn (Builder $query) => $query->whereNull('permission')->orWhereIn('permission', $granted));
+    /**
+     * Dossiers dont le contenu est accessible (documents, dépôt) : sans les dossiers parents
+     * visibles seulement pour la navigation (lot 2.4).
+     *
+     * @param  Builder<Folder>  $query
+     */
+    public function scopeAccessibleTo(Builder $query, User $user): void
+    {
+        self::applyPerimeter($query, $user, false);
+    }
+
+    /**
+     * @param  Builder<Folder>  $query
+     */
+    private static function applyPerimeter(Builder $query, User $user, bool $navigation): void
+    {
+        $granted = $user->getAllPermissions()->pluck('name')->all();
+        $folders = PerimeterService::grantedFolders($user);
+
+        $query->where(function (Builder $query) use ($user, $folders, $navigation) {
+            $query->where('folders.space', 'cabinet')
+                ->orWhere(fn (Builder $sub) => $sub->where('folders.space', 'client')
+                    ->whereIn('folders.client_id', Client::query()->fullyVisibleTo($user)->select('id')));
+            PerimeterService::whereWithinFolders($query, $folders, $navigation);
+        })->where(fn (Builder $query) => $query->whereNull('folders.permission')->orWhereIn('folders.permission', $granted));
     }
 
     /**

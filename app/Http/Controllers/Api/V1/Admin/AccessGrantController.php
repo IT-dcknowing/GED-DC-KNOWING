@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Organisation\StoreAccessGrantRequest;
 use App\Http\Resources\AccessGrantResource;
 use App\Models\AccessGrant;
-use App\Policies\AccessGrantPolicy;
+use App\Models\Client;
+use App\Models\Department;
+use App\Models\Folder;
 use App\Services\Organisation\AccessGrantService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,70 +16,58 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
 
 /**
- * Gestion des droits par périmètre (lot 2.4, CDC section 6, Q-01).
- *
- * Réservé au Super Administrateur (permission access-grants.manage).
- * Permet d'attribuer et de révoquer des autorisations exceptionnelles
- * sur un client, un dossier ou un département.
+ * Accès nominatifs (lot 2.4, décisions P1 à P5) : panneau « Périmètre » de la fiche d'un compte.
+ * Permission access-grants.manage.
  */
 class AccessGrantController extends Controller
 {
-    public function __construct(
-        private readonly AccessGrantService $grants,
-        private readonly AccessGrantPolicy $policy,
-    ) {}
+    public function __construct(private readonly AccessGrantService $grants) {}
 
-    /**
-     * Liste des droits d'accès d'un utilisateur.
-     */
-    public function index(Request $request, AccessGrant $grant): AnonymousResourceCollection
+    public function index(Request $request): AnonymousResourceCollection
     {
-        $userId = $request->integer('user_id');
-
         Gate::authorize('viewAny', AccessGrant::class);
+        $data = $request->validate(['user_id' => ['required', 'integer']]);
 
-        $query = AccessGrant::query()
-            ->with('user:id,name,email')
-            ->with('creator:id,name');
-
-        if ($userId) {
-            $query->where('user_id', $userId);
-        }
-
-        $grants = $query->orderByDesc('created_at')->paginate(25)->withQueryString();
-
-        return AccessGrantResource::collection($grants);
+        return AccessGrantResource::collection(
+            AccessGrant::query()->where('user_id', $data['user_id'])->with('creator:id,name')->orderByDesc('created_at')->get(),
+        );
     }
 
     /**
-     * Attribue un droit d'accès sur un périmètre.
+     * Périmètres proposés : clients, départements et, pour un client, ses dossiers.
      */
+    public function targets(Request $request): JsonResponse
+    {
+        Gate::authorize('create', AccessGrant::class);
+        $clientId = $request->integer('client_id');
+
+        return response()->json([
+            'clients' => Client::query()->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name']),
+            'departments' => Department::query()->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name']),
+            'folders' => $clientId > 0
+                ? Folder::query()->where('client_id', $clientId)->where('space', 'client')->orderBy('path')->get(['id', 'path', 'level'])
+                : [],
+        ]);
+    }
+
     public function store(StoreAccessGrantRequest $request): JsonResponse
     {
         Gate::authorize('create', AccessGrant::class);
 
         $grant = $this->grants->grant($request->validated(), $request->user());
 
-        return (new AccessGrantResource($grant->load('user')))
-            ->additional(['message' => 'Droit d\'accès attribué.'])
+        return (new AccessGrantResource($grant->load('creator')))
+            ->additional(['message' => 'Accès attribué.'])
             ->response()
             ->setStatusCode(201);
     }
 
-    /**
-     * Révoque un droit d'accès.
-     */
     public function destroy(Request $request, AccessGrant $grant): JsonResponse
     {
         Gate::authorize('delete', $grant);
 
-        $this->grants->revoke([
-            'user_id' => $grant->user_id,
-            'grantable_type' => $grant->grantable_type,
-            'grantable_id' => $grant->grantable_id,
-            'permission' => $grant->permission,
-        ], $request->user());
+        $this->grants->revoke($grant, $request->user());
 
-        return response()->json(['message' => 'Droit d\'accès révoqué.']);
+        return response()->json(['message' => 'Accès retiré.']);
     }
 }

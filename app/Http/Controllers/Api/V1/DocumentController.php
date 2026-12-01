@@ -47,6 +47,8 @@ class DocumentController extends Controller
             'amount' => ['nullable', 'integer', 'min:0', 'max:999999999999'],
             'files' => ['required', 'array', 'min:1', 'max:20'],
             'files.*' => ['required', 'file'],
+            // Type soumis à validation : « 0 » garde le dépôt en brouillon (soumis par défaut).
+            'submit' => ['nullable', 'boolean'],
         ], [
             'client_id.required_if' => 'Choisissez le client.',
             'document_type_id.required' => 'Précisez le type de document.',
@@ -117,6 +119,48 @@ class DocumentController extends Controller
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'private, no-store',
         ]);
+    }
+
+    /**
+     * Métadonnées d'un document (INC-07, décisions L1 et L2) : date, tiers, libellé, montant.
+     * Pas de nouvelle version ; le nom est recalculé ; journal avant et après.
+     */
+    public function update(Request $request, Document $document): DocumentResource
+    {
+        Gate::authorize('updateMetadata', $document);
+        $data = $request->validate([
+            'document_date' => ['sometimes', 'required', 'date', 'before_or_equal:'.now()->addYear()->toDateString()],
+            'tiers' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'label' => ['sometimes', 'required', 'string', 'min:2', 'max:160'],
+            'amount' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:999999999999'],
+        ], ['label.required' => 'Le libellé est obligatoire.']);
+
+        $document = $this->documents->updateMetadata($document, $data, $request->user());
+
+        return new DocumentResource($document->load(['client', 'type', 'depositor', 'validator', 'currentVersion']));
+    }
+
+    /**
+     * Motif : obligatoire (10 caractères au moins) pour un document validé (décision L3).
+     *
+     * @return list<string>
+     */
+    private function reasonRules(Document $document): array
+    {
+        return $document->status === Document::STATUS_APPROVED
+            ? ['required', 'string', 'min:10', 'max:300']
+            : ['nullable', 'string', 'max:300'];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function reasonMessages(): array
+    {
+        return [
+            'reason.required' => 'Document validé : le motif est obligatoire.',
+            'reason.min' => 'Le motif doit compter au moins 10 caractères.',
+        ];
     }
 
     /**
@@ -195,7 +239,7 @@ class DocumentController extends Controller
     public function destroy(Request $request, Document $document): JsonResponse
     {
         Gate::authorize('delete', $document);
-        $data = $request->validate(['reason' => ['nullable', 'string', 'max:300']]);
+        $data = $request->validate(['reason' => $this->reasonRules($document)], $this->reasonMessages());
 
         $this->documents->trash($document, $request->user(), $data['reason'] ?? null);
 
@@ -218,10 +262,10 @@ class DocumentController extends Controller
     public function move(Request $request, Document $document): DocumentResource
     {
         Gate::authorize('move', $document);
-        $data = $request->validate(['destination_id' => ['required', 'integer']]);
+        $data = $request->validate(['destination_id' => ['required', 'integer'], 'reason' => $this->reasonRules($document)], $this->reasonMessages());
         $destination = Folder::query()->findOrFail($data['destination_id']);
 
-        $document = $this->documents->move($document, $destination, $request->user());
+        $document = $this->documents->move($document, $destination, $request->user(), $data['reason'] ?? null);
 
         return new DocumentResource($document->load(['client', 'type', 'depositor', 'currentVersion']));
     }

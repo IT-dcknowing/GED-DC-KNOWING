@@ -14,7 +14,13 @@ use App\Http\Controllers\Api\V1\DepartmentController;
 use App\Http\Controllers\Api\V1\DocumentController;
 use App\Http\Controllers\Api\V1\DocumentTypeController;
 use App\Http\Controllers\Api\V1\ExerciseController;
+use App\Http\Controllers\Api\V1\ArchiveController;
 use App\Http\Controllers\Api\V1\ExplorerController;
+use App\Http\Controllers\Api\V1\NotificationController;
+use App\Http\Controllers\Api\V1\PermanentFolderController;
+use App\Http\Controllers\Api\V1\SearchController;
+use App\Http\Controllers\Api\V1\SettingsController;
+use App\Http\Controllers\Api\V1\ValidationController;
 use App\Http\Controllers\Api\V1\FolderController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\DelegationController;
@@ -100,6 +106,10 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::patch('/document-types/{documentType}', [DocumentTypeController::class, 'update'])->name('document-types.update');
         });
         Route::post('/document-types/compute-name', [DocumentTypeController::class, 'computeName'])->name('document-types.compute-name');
+        // Paramètres (maquette : vSettings) : vue d'ensemble, réglages, renommage des catégories.
+        Route::get('/settings', [SettingsController::class, 'show'])->name('settings.show');
+        Route::patch('/settings', [SettingsController::class, 'update'])->name('settings.update');
+        Route::patch('/document-categories/{category}', [SettingsController::class, 'renameCategory'])->name('document-categories.rename');
 
         /*
         | Explorateur documentaire (maquette du module documents, décisions X1 à X7) :
@@ -119,6 +129,31 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('/documents/{document}/preview', [DocumentController::class, 'preview'])->name('documents.preview');
         Route::get('/documents/{document}/download', [DocumentController::class, 'download'])->name('documents.download');
         Route::post('/documents/{document}/move', [DocumentController::class, 'move'])->name('documents.move');
+        // INC-07 : modification des métadonnées (date, tiers, libellé, montant), nom recalculé.
+        Route::patch('/documents/{document}', [DocumentController::class, 'update'])->name('documents.update');
+        // En-tête (maquette : renderHeader) : recherche globale et notifications du compte.
+        Route::get('/search', SearchController::class)->name('search');
+        Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+        Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
+        Route::post('/notifications/{id}/read', [NotificationController::class, 'read'])->whereNumber('id')->name('notifications.read');
+        // Dossiers permanents (maquette : vPermanent) : une ligne par client du périmètre.
+        Route::get('/permanent-folders', [PermanentFolderController::class, 'index'])->name('permanent-folders.index');
+        // Archives (maquette : vArchives) : candidats, archivés, proposition, retrait, refus, confirmation, réouverture.
+        Route::get('/archives', [ArchiveController::class, 'index'])->name('archives.index');
+        Route::get('/archives/summary', [ArchiveController::class, 'summary'])->name('archives.summary');
+        Route::post('/exercises/{exercise}/archive/propose', [ArchiveController::class, 'propose'])->name('archives.propose');
+        Route::post('/exercises/{exercise}/archive/withdraw', [ArchiveController::class, 'withdraw'])->name('archives.withdraw');
+        Route::post('/exercises/{exercise}/archive/refuse', [ArchiveController::class, 'refuse'])->name('archives.refuse');
+        Route::post('/exercises/{exercise}/archive/confirm', [ArchiveController::class, 'confirm'])->name('archives.confirm');
+        Route::post('/exercises/{exercise}/archive/reopen', [ArchiveController::class, 'reopen'])->name('archives.reopen');
+        // Validations (maquette : vValidations) : files de validation, décisions, soumission, examen.
+        Route::get('/validations', [ValidationController::class, 'index'])->name('validations.index');
+        Route::get('/validations/summary', [ValidationController::class, 'summary'])->name('validations.summary');
+        Route::get('/documents/{document}/decisions', [ValidationController::class, 'decisions'])->name('documents.decisions');
+        Route::post('/documents/{document}/submit', [ValidationController::class, 'submit'])->name('documents.submit');
+        Route::post('/documents/{document}/take', [ValidationController::class, 'take'])->name('documents.take');
+        Route::post('/documents/{document}/approve', [ValidationController::class, 'approve'])->name('documents.approve');
+        Route::post('/documents/{document}/reject', [ValidationController::class, 'reject'])->name('documents.reject');
         // Lot 3.3 : historique des versions, nouvelle version (documents.edit), téléchargement d'une version.
         Route::get('/documents/{document}/versions', [DocumentController::class, 'versions'])->name('documents.versions');
         Route::post('/documents/{document}/versions', [DocumentController::class, 'addVersion'])->name('documents.versions.store');
@@ -174,13 +209,17 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
             Route::middleware('permission:access-grants.manage')->group(function () {
                 Route::get('/access-grants', [AccessGrantController::class, 'index'])->name('access-grants.index');
+                Route::get('/access-grants/targets', [AccessGrantController::class, 'targets'])->name('access-grants.targets');
                 Route::post('/access-grants', [AccessGrantController::class, 'store'])->name('access-grants.store');
                 Route::delete('/access-grants/{grant}', [AccessGrantController::class, 'destroy'])->name('access-grants.destroy');
             });
 
-            Route::get('/audit-logs', [AuditLogController::class, 'index'])
-                ->middleware('permission:journal.view')
-                ->name('audit-logs.index');
+            // Journal d'activité (maquette : vJournal) : liste, listes des filtres, export CSV journalisé.
+            Route::middleware('permission:journal.view')->group(function () {
+                Route::get('/audit-logs', [AuditLogController::class, 'index'])->name('audit-logs.index');
+                Route::get('/audit-logs/options', [AuditLogController::class, 'options'])->name('audit-logs.options');
+                Route::get('/audit-logs/export', [AuditLogController::class, 'export'])->name('audit-logs.export');
+            });
         });
 
         /*
@@ -212,25 +251,15 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         });
 
         /*
-        | Délégations entre utilisateurs (section 6 cahier des charges).
-        | - Création de délégation : permission delegation.create
-        | - Voir ses délégations : authentification uniquement
-        | - Exécuter/annuler selon rôle
+        | Délégations entre utilisateurs (décision M6) : DÉSACTIVÉES (décision L4 du 30/11/2026).
+        | Le code d'avant le plan est conservé mais ses routes ne sont pas exposées tant que le
+        | module n'est pas refait selon M6 (une permission, une cible, une échéance, acceptation,
+        | usage unique). Routes d'origine, à réactiver à l'étape F :
+        |   POST /delegations                      DelegationController@store
+        |   GET  /delegations/my-pending           DelegationController@myPending
+        |   POST /delegations/{id}/execute         DelegationController@execute  (delegation.execute)
+        |   POST /delegations/{id}/cancel          DelegationController@cancel   (delegation.cancel)
         */
-        Route::middleware('auth:sanctum')->group(function () {
-            Route::post('/delegations', [DelegationController::class, 'store'])
-                ->name('delegations.store');
-
-            Route::get('/delegations/my-pending', [DelegationController::class, 'myPending'])
-                ->name('delegations.my-pending');
-
-            Route::post('/delegations/{id}/execute', [DelegationController::class, 'execute'])
-                ->middleware('permission:delegation.execute')
-                ->name('delegations.execute');
-            Route::post('/delegations/{id}/cancel', [DelegationController::class, 'cancel'])
-                ->middleware('permission:delegation.cancel')
-                ->name('delegations.cancel');
-        });
 
         /*
         | Tableau de bord (étape E) : indicateurs du périmètre du compte, activité, alertes.

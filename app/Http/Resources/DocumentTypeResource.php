@@ -15,6 +15,10 @@ class DocumentTypeResource extends JsonResource
             'code' => $this->code,
             'name' => $this->name,
             'requires_validation' => (bool) $this->requires_validation,
+            'is_active' => $this->is_active !== false,
+            'space' => $this->space,
+            'target' => $this->target,
+            'cabinet_only' => (bool) $this->cabinet_only,
             'file_extensions' => $this->file_extensions,
             'description' => $this->description,
             'category' => $this->whenLoaded('category', fn () => [

@@ -1,0 +1,125 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Enums\AuditEvent;
+use App\Enums\PermissionName;
+use App\Http\Controllers\Controller;
+use App\Http\Resources\DocumentTypeResource;
+use App\Models\Department;
+use App\Models\DocumentCategory;
+use App\Models\DocumentType;
+use App\Models\User;
+use App\Services\Organisation\CompanySettingsService;
+use App\Services\Organisation\DocumentStorageService;
+use App\Services\Security\AuditLogger;
+use App\Support\DocumentTree;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+
+/**
+ * Paramètres (maquette : vSettings, décisions S1 à S4 du 30/11/2026).
+ *
+ * Accès : settings.manage (Administrateur de compagnie : tout) ou settings.documentary
+ * (Responsable GED : sections documentaires ; notifications en lecture seule, comme la maquette).
+ */
+class SettingsController extends Controller
+{
+    /** Formats refusés (décision Q-04), affichés en lecture seule. */
+    public const REFUSED = ['EXE', 'BAT', 'CMD', 'COM', 'MSI', 'JS', 'VBS', 'PS1', 'SH', 'DOCM', 'XLSM', 'PPTM', 'SVG', 'HTML', 'ZIP', 'RAR', '7Z'];
+
+    public function __construct(
+        private readonly CompanySettingsService $settings,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    public function show(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $this->ensureAccess($user);
+
+        return response()->json([
+            'settings' => $this->settings->all(),
+            'can' => $this->can($user),
+            'categories' => DocumentCategory::query()->withCount('types')->orderBy('name')->get()
+                ->map(fn (DocumentCategory $c) => ['id' => $c->id, 'code' => $c->code, 'name' => $c->name, 'types' => (int) $c->types_count]),
+            'types' => DocumentTypeResource::collection(DocumentType::query()->with('category')->orderBy('space')->orderBy('position')->orderBy('code')->get())->resolve($request),
+            'targets' => DocumentTree::targets(),
+            'naming' => [
+                'pattern' => 'AAAA-MM-JJ_PROPRIETAIRE_TYPE_TIERS_LIBELLE.ext',
+                'rules' => 'Propriétaire : code du client, ou CAB pour l\'Espace Cabinet. Tiers : « Divers » s\'il n\'est pas renseigné. Accents translittérés, espaces remplacés par des tirets ; suffixe « -2 » si le nom existe déjà dans le dossier (X4).',
+            ],
+            'deposit' => [
+                'max_cap_mb' => intdiv(DocumentStorageService::MAX_BYTES, 1024 * 1024),
+                'max_files' => 20,
+                'allowed' => array_map('strtoupper', array_keys(DocumentStorageService::ALLOWED)),
+                'refused' => self::REFUSED,
+                'antivirus' => 'Analyse ClamAV prévue en production ; en local, les fichiers sont marqués « Non analysé ».',
+            ],
+            'departments' => Department::query()->where('is_active', true)->with('manager:id,name')->withCount('clients')->orderBy('name')->get()
+                ->map(fn (Department $d) => ['id' => $d->id, 'code' => $d->code, 'name' => $d->name, 'manager' => $d->manager?->name, 'clients' => (int) $d->clients_count]),
+        ]);
+    }
+
+    public function update(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $this->ensureAccess($user);
+        $data = $request->validate(['settings' => ['required', 'array', 'min:1']]);
+
+        return response()->json([
+            'settings' => $this->settings->update($data['settings'], $user),
+            'message' => 'Paramètres enregistrés.',
+        ]);
+    }
+
+    /**
+     * Renommage d'une catégorie (décision S2) : pas d'ajout ni de retrait.
+     */
+    public function renameCategory(Request $request, DocumentCategory $category): JsonResponse
+    {
+        $user = $request->user();
+
+        if ($user->isPlatformAccount() || ! $user->checkPermissionTo(PermissionName::SettingsDocumentary->value)) {
+            throw new AccessDeniedHttpException('Le renommage des catégories est réservé au Responsable GED et à l\'Administrateur de compagnie.');
+        }
+
+        $data = $request->validate(['name' => ['required', 'string', 'min:3', 'max:120']], ['name.min' => 'Le nom doit compter au moins 3 caractères.']);
+        $before = $category->name;
+        $category->forceFill(['name' => trim($data['name'])])->save();
+
+        if ($before !== $category->name) {
+            $this->audit->log(AuditEvent::DocumentCategoryRenamed, true, details: [
+                'category' => ['id' => $category->id, 'code' => $category->code],
+                'before' => $before,
+                'after' => $category->name,
+            ], actor: $user);
+        }
+
+        return response()->json([
+            'data' => ['id' => $category->id, 'code' => $category->code, 'name' => $category->name, 'types' => $category->types()->count()],
+            'message' => 'Catégorie renommée.',
+        ]);
+    }
+
+    /**
+     * @return array{manage: bool, documentary: bool}
+     */
+    private function can(User $user): array
+    {
+        return [
+            'manage' => $user->checkPermissionTo(PermissionName::SettingsManage->value),
+            'documentary' => $user->checkPermissionTo(PermissionName::SettingsDocumentary->value),
+        ];
+    }
+
+    private function ensureAccess(User $user): void
+    {
+        $can = $this->can($user);
+
+        if ($user->isPlatformAccount() || (! $can['manage'] && ! $can['documentary'])) {
+            throw new AccessDeniedHttpException('Les paramètres ne sont pas disponibles pour votre profil.');
+        }
+    }
+}

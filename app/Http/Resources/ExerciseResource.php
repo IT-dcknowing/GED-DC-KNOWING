@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\Exercise;
+use App\Services\Organisation\ArchiveService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\Gate;
@@ -54,9 +55,13 @@ class ExerciseResource extends JsonResource
                 'name' => $this->creator->name,
             ] : null),
             'created_at' => $this->created_at?->toIso8601String(),
-            // Disponibles avec les lots 3 (documents) et 5.1 (archivage) : jamais de chiffre inventé (E4).
-            'documents_count' => null,
-            'archive' => null,
+            // Documents de l'exercice (hors corbeille) et état de l'archivage (module Archives).
+            'documents_count' => ArchiveService::documents($this->resource)->count(),
+            'archive' => $this->isArchive()
+                ? ['state' => 'archive', 'at' => $this->archived_at?->toIso8601String(), 'by' => $this->archiver?->name]
+                : ($this->hasArchiveProposal()
+                    ? ['state' => 'propose', 'at' => $this->archive_proposed_at?->toIso8601String(), 'by' => $this->archiveProposer?->name]
+                    : null),
             // Actions autorisées pour le compte connecté (le serveur les contrôle de nouveau à l'appel).
             'can' => $user ? [
                 'close' => $this->isActif() && $this->annee < (int) now()->year && Gate::forUser($user)->allows('close', $this->resource),

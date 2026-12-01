@@ -3,11 +3,12 @@
 namespace App\Http\Resources;
 
 use App\Models\AccessGrant;
+use App\Services\Organisation\AccessGrantService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * Droit d'accès par périmètre tel que présenté par l'administration (lot 2.4).
+ * Accès nominatif (lot 2.4) : périmètre, mode, date de fin, auteur.
  *
  * @mixin AccessGrant
  */
@@ -18,21 +19,19 @@ class AccessGrantResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $expired = $this->ends_on !== null && $this->ends_on->lt(now()->startOfDay());
+
         return [
             'id' => $this->id,
             'user_id' => $this->user_id,
-            'user' => $this->whenLoaded('user', fn () => [
-                'id' => $this->user->id,
-                'name' => $this->user->name,
-                'email' => $this->user->email,
-            ]),
-            'grantable_type' => $this->grantable_type,
-            'grantable_id' => $this->grantable_id,
-            'permission' => $this->permission,
-            'created_by' => $this->whenLoaded('creator', fn () => $this->creator ? [
-                'id' => $this->creator->id,
-                'name' => $this->creator->name,
-            ] : null),
+            'type' => $this->grantable_type,
+            'target_id' => $this->grantable_id,
+            'target' => AccessGrantService::targetLabel($this->resource),
+            'mode' => $this->mode,
+            'mode_label' => AccessGrant::MODE_LABELS[$this->mode] ?? $this->mode,
+            'ends_on' => $this->ends_on?->toDateString(),
+            'expired' => $expired,
+            'created_by' => $this->creator?->name,
             'created_at' => $this->created_at?->toIso8601String(),
         ];
     }

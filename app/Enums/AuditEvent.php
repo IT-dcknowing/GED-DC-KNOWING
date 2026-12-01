@@ -49,12 +49,27 @@ enum AuditEvent: string
     case DocumentDownloaded = 'document.downloaded';
     case DocumentDeleted = 'document.deleted';
     case DocumentRestored = 'document.restored';
+    case DocumentMetadataUpdated = 'document.metadata_updated';
     case DocumentAccessDenied = 'document.access_denied';
+    case DocumentSubmitted = 'document.submitted';
+    case DocumentTakenInCharge = 'document.taken_in_charge';
+    case DocumentApproved = 'document.approved';
+    case DocumentRejected = 'document.rejected';
     case ExerciseCreated = 'admin.exercise.created';
     case ExerciseClosed = 'admin.exercise.closed';
     case ExerciseReopened = 'admin.exercise.reopened';
+    case ArchiveProposed = 'archive.proposed';
+    case ArchiveWithdrawn = 'archive.withdrawn';
+    case ArchiveRefused = 'archive.refused';
+    case ArchiveConfirmed = 'archive.confirmed';
+    case ArchiveReopened = 'archive.reopened';
     case AccessGrantCreated = 'admin.access-grant.created';
     case AccessGrantRevoked = 'admin.access-grant.revoked';
+    case JournalExported = 'journal.exported';
+    case SettingsUpdated = 'admin.settings.updated';
+    case DocumentTypeCreated = 'admin.document-type.created';
+    case DocumentTypeUpdated = 'admin.document-type.updated';
+    case DocumentCategoryRenamed = 'admin.document-category.renamed';
 
     public function label(): string
     {
@@ -101,12 +116,27 @@ enum AuditEvent: string
             self::DocumentDownloaded => 'Téléchargement de document',
             self::DocumentDeleted => 'Suppression logique de document',
             self::DocumentRestored => 'Restauration de document',
+            self::DocumentMetadataUpdated => 'Modification des métadonnées d\'un document',
             self::DocumentAccessDenied => 'Accès refusé à un document',
+            self::DocumentSubmitted => 'Soumission à validation',
+            self::DocumentTakenInCharge => 'Prise en charge pour vérification',
+            self::DocumentApproved => 'Validation de document',
+            self::DocumentRejected => 'Rejet de document',
             self::ExerciseCreated => 'Création d\'exercice',
             self::ExerciseClosed => 'Clôture d\'exercice',
             self::ExerciseReopened => 'Réouverture d\'exercice',
+            self::ArchiveProposed => 'Proposition d\'archivage',
+            self::ArchiveWithdrawn => 'Retrait d\'une proposition d\'archivage',
+            self::ArchiveRefused => 'Refus d\'une proposition d\'archivage',
+            self::ArchiveConfirmed => 'Archivage confirmé',
+            self::ArchiveReopened => 'Réouverture exceptionnelle d\'un exercice archivé',
             self::AccessGrantCreated => 'Attribution d\'un droit d\'accès',
             self::AccessGrantRevoked => 'Suppression d\'un droit d\'accès',
+            self::JournalExported => 'Export du journal d\'activité',
+            self::SettingsUpdated => 'Modification des paramètres',
+            self::DocumentTypeCreated => 'Création d\'un type de document',
+            self::DocumentTypeUpdated => 'Modification d\'un type de document',
+            self::DocumentCategoryRenamed => 'Renommage d\'une catégorie documentaire',
         };
     }
 }

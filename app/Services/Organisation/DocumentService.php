@@ -6,6 +6,7 @@ use App\Enums\AuditEvent;
 use App\Enums\FolderKind;
 use App\Models\Client;
 use App\Models\Document;
+use App\Models\DocumentDecision;
 use App\Models\DocumentType;
 use App\Models\DocumentVersion;
 use App\Models\Folder;
@@ -31,6 +32,9 @@ class DocumentService
         private readonly DocumentStorageService $storage,
         private readonly DocumentNamingService $naming,
         private readonly AuditLogger $audit,
+        private readonly DocumentValidationService $validation,
+        private readonly CompanySettingsService $settings,
+        private readonly NotificationService $notifications,
     ) {}
 
     /**
@@ -41,6 +45,10 @@ class DocumentService
     public function resolveTarget(array $data, User $actor): Folder
     {
         $type = DocumentType::query()->findOrFail($data['document_type_id']);
+
+        if (! $type->is_active) {
+            throw ValidationException::withMessages(['document_type_id' => 'Ce type de document est désactivé.']);
+        }
 
         if ($type->space !== $data['space']) {
             throw ValidationException::withMessages(['document_type_id' => 'Ce type ne correspond pas à l\'espace choisi.']);
@@ -89,9 +97,15 @@ class DocumentService
         $type = DocumentType::query()->findOrFail($data['document_type_id']);
         $owner = $folder->isCabinet() ? DocumentNamingService::CABINET_OWNER : (string) $folder->client?->code;
 
+        // Dépôt multiple désactivé dans les Paramètres (S3) : un fichier à la fois.
+        if (count($files) > 1 && ! $this->settings->get('deposit.multiple', (int) $folder->company_id)) {
+            throw ValidationException::withMessages(['files' => 'Le dépôt multiple est désactivé : déposez un fichier à la fois.']);
+        }
+        $maxBytes = $this->settings->maxBytes((int) $folder->company_id);
+
         // Tous les fichiers sont contrôlés avant d'en enregistrer un seul.
         foreach ($files as $file) {
-            $this->storage->check($file);
+            $this->storage->check($file, $maxBytes);
             $this->ensureNotDuplicate($folder, (string) hash_file('sha256', $file->getRealPath()));
         }
 
@@ -120,7 +134,9 @@ class DocumentService
                         'tiers' => filled($data['tiers'] ?? null) ? mb_substr((string) $data['tiers'], 0, 120) : null,
                         'amount' => $data['amount'] ?? null,
                         'document_date' => $data['document_date'],
-                        'status' => Document::STATUS_DEPOSITED,
+                        // Validation selon le type (X3) : soumis par défaut, ou gardé en brouillon.
+                        'status' => $status = DocumentValidationService::initialStatus($type, (bool) ($data['submit'] ?? true)),
+                        'submitted_at' => $status === Document::STATUS_PENDING ? now() : null,
                         'versions_count' => 1,
                         'depositor_id' => $actor->id,
                     ]);
@@ -136,11 +152,23 @@ class DocumentService
 
                     $document->forceFill(['current_version_id' => $version->id])->save();
 
+                    if ($status === Document::STATUS_PENDING) {
+                        DocumentDecision::create([
+                            'company_id' => $document->company_id,
+                            'document_id' => $document->id,
+                            'user_id' => $actor->id,
+                            'action' => DocumentDecision::SUBMITTED,
+                            'version_number' => 1,
+                            'created_at' => now(),
+                        ]);
+                    }
+
                     $this->audit->log(AuditEvent::DocumentDeposited, true, details: [
                         'document' => $document->auditReference(),
                         'folder' => $folder->auditReference(),
                         'type' => $type->code,
                         'size_bytes' => $stored['size_bytes'],
+                        'status' => Document::STATUS_LABELS[$status],
                     ], actor: $actor);
 
                     return $document;
@@ -149,6 +177,12 @@ class DocumentService
                 Storage::disk(DocumentStorageService::DISK)->delete($stored['storage_path']);
 
                 throw $e;
+            }
+        }
+
+        foreach ($documents as $document) {
+            if ($document->status === Document::STATUS_PENDING) {
+                $this->notifications->documentSubmitted($document, $actor);
             }
         }
 
@@ -168,6 +202,10 @@ class DocumentService
             throw ValidationException::withMessages(['file' => 'Le document est dans un exercice clôturé : aucune nouvelle version n\'est possible.']);
         }
 
+        if (! PerimeterService::canWrite($actor, $folder)) {
+            throw ValidationException::withMessages(['file' => 'Votre accès à ce dossier est en consultation seule : aucune nouvelle version n\'est possible.']);
+        }
+
         $sha256 = (string) hash_file('sha256', $file->getRealPath());
 
         if ($document->currentVersion?->sha256 === $sha256) {
@@ -175,7 +213,7 @@ class DocumentService
         }
 
         try {
-            $this->storage->check($file);
+            $this->storage->check($file, $this->settings->maxBytes((int) $document->company_id));
             $this->ensureNotDuplicate($folder, $sha256);
         } catch (ValidationException $e) {
             // Les contrôles du dépôt parlent de « files » : ici, le champ s'appelle « file ».
@@ -207,12 +245,14 @@ class DocumentService
                     'created_at' => now(),
                 ]);
 
-                // Le statut ne change pas tant que le circuit de validation n'existe pas (phase 4).
                 $locked->forceFill([
                     'current_version_id' => $version->id,
                     'versions_count' => $number,
                     'stored_name' => $name,
                 ])->save();
+
+                // Document du circuit (rejeté, validé...) : la nouvelle version repasse En attente.
+                $this->validation->resubmitAfterNewVersion($locked, $actor);
 
                 $this->audit->log(AuditEvent::DocumentVersionAdded, true, details: [
                     'document' => $locked->auditReference(),
@@ -230,7 +270,7 @@ class DocumentService
         }
     }
 
-    public function move(Document $document, Folder $destination, User $actor): Document
+    public function move(Document $document, Folder $destination, User $actor, ?string $reason = null): Document
     {
         $source = $document->folder;
 
@@ -254,9 +294,68 @@ class DocumentService
             'document' => $document->auditReference(),
             'from' => $source->auditReference(),
             'to' => $destination->auditReference(),
+            'reason' => filled($reason) ? mb_substr((string) $reason, 0, 300) : null,
         ], actor: $actor);
 
         return $document->fresh();
+    }
+
+    /**
+     * Métadonnées (INC-07, décisions L1 et L2) : date, tiers, libellé, montant. Aucune nouvelle
+     * version ; le nom est recalculé selon X4 (suffixe « -2 » si besoin) ; journal avant et après.
+     *
+     * @param  array{document_date?: string, tiers?: string|null, label?: string, amount?: int|null}  $data
+     */
+    public function updateMetadata(Document $document, array $data, User $actor): Document
+    {
+        $folder = $document->folder;
+
+        if ($folder->is_read_only) {
+            throw ValidationException::withMessages(['document' => 'Le document est dans un exercice clôturé ou archivé : il ne peut pas être modifié.']);
+        }
+
+        $fields = ['document_date', 'tiers', 'label', 'amount'];
+        $before = ['document_date' => $document->document_date?->toDateString(), 'tiers' => $document->tiers, 'label' => $document->label, 'amount' => $document->amount, 'name' => $document->stored_name];
+
+        $next = $before;
+        foreach ($fields as $field) {
+            if (array_key_exists($field, $data)) {
+                $value = $data[$field];
+                $next[$field] = match ($field) {
+                    'tiers' => filled($value) ? mb_substr(trim((string) $value), 0, 120) : null,
+                    'label' => mb_substr(trim((string) $value), 0, 160),
+                    'amount' => $value === null ? null : (int) $value,
+                    default => (string) $value,
+                };
+            }
+        }
+
+        $owner = $folder->isCabinet() ? DocumentNamingService::CABINET_OWNER : (string) $document->client?->code;
+        $extension = $document->currentVersion?->extension ?? pathinfo($document->stored_name, PATHINFO_EXTENSION);
+        $name = $this->naming->name($next['document_date'], $owner, (string) $document->type?->code, $next['tiers'], $next['label'], $extension);
+        $next['name'] = $name === $document->stored_name ? $name : $this->uniqueName($folder, $name, $document->id);
+
+        $changes = array_filter($next, fn ($value, $key) => $before[$key] !== $value, ARRAY_FILTER_USE_BOTH);
+
+        if ($changes === []) {
+            return $document;
+        }
+
+        $document->forceFill([
+            'document_date' => $next['document_date'],
+            'tiers' => $next['tiers'],
+            'label' => $next['label'],
+            'amount' => $next['amount'],
+            'stored_name' => $next['name'],
+        ])->save();
+
+        $this->audit->log(AuditEvent::DocumentMetadataUpdated, true, details: [
+            'document' => $document->auditReference(),
+            'before' => array_intersect_key($before, $changes),
+            'after' => $changes,
+        ], actor: $actor);
+
+        return $document;
     }
 
     /**
@@ -346,6 +445,11 @@ class DocumentService
     {
         if (! Gate::forUser($actor)->allows('view', $folder)) {
             throw ValidationException::withMessages(['folder_id' => 'Ce dossier ne fait pas partie de votre périmètre.']);
+        }
+
+        // Lot 2.4 (P1) : un accès nominatif en « consultation » ne permet pas de déposer.
+        if (! PerimeterService::canWrite($actor, $folder)) {
+            throw ValidationException::withMessages(['folder_id' => 'Votre accès à ce dossier est en consultation seule : le dépôt n\'est pas autorisé.']);
         }
 
         if (! $folder->acceptsDocuments()) {

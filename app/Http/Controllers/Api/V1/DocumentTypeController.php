@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Enums\AuditEvent;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Organisation\StoreDocumentTypeRequest;
 use App\Http\Requests\Organisation\UpdateDocumentTypeRequest;
@@ -9,6 +10,7 @@ use App\Http\Resources\DocumentTypeResource;
 use App\Models\DocumentType;
 use App\Policies\DocumentTypePolicy;
 use App\Services\Organisation\DocumentNamingService;
+use App\Services\Security\AuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -25,6 +27,7 @@ class DocumentTypeController extends Controller
     public function __construct(
         private readonly DocumentTypePolicy $policy,
         private readonly DocumentNamingService $naming,
+        private readonly AuditLogger $audit,
     ) {}
 
     public function index(Request $request): AnonymousResourceCollection
@@ -50,7 +53,19 @@ class DocumentTypeController extends Controller
     {
         Gate::authorize('create', DocumentType::class);
 
-        $type = DocumentType::create($request->validated());
+        $data = $request->validated();
+        $space = str_starts_with($data['target'], 'cab/') ? 'cabinet' : 'client';
+        $type = DocumentType::create($data + [
+            'space' => $space,
+            'requires_validation' => false,
+            'cabinet_only' => false,
+            'is_active' => true,
+            'position' => (int) DocumentType::query()->max('position') + 1,
+        ]);
+
+        $this->audit->log(AuditEvent::DocumentTypeCreated, true, details: [
+            'type' => $type->auditReference() + ['target' => $type->target, 'space' => $space],
+        ], actor: $request->user());
 
         return (new DocumentTypeResource($type->load('category')))
             ->additional(['message' => 'Type documentaire créé.'])
@@ -62,7 +77,20 @@ class DocumentTypeController extends Controller
     {
         Gate::authorize('update', $documentType);
 
+        $before = $documentType->only(['name', 'requires_validation', 'is_active']);
         $documentType->update($request->validated());
+        $changes = array_diff_assoc(
+            array_map('strval', $documentType->only(array_keys($request->validated()))),
+            array_map('strval', array_intersect_key($before, $request->validated())),
+        );
+
+        if ($changes) {
+            $this->audit->log(AuditEvent::DocumentTypeUpdated, true, details: [
+                'type' => $documentType->auditReference(),
+                'before' => array_intersect_key($before, $changes),
+                'after' => $documentType->only(array_keys($changes)),
+            ], actor: $request->user());
+        }
 
         return new DocumentTypeResource($documentType->fresh('category'));
     }

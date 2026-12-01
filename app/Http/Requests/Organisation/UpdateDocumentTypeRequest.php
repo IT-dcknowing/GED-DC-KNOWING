@@ -2,10 +2,12 @@
 
 namespace App\Http\Requests\Organisation;
 
-use App\Models\DocumentType;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
+/**
+ * Modification d'un type (Paramètres, décision S1) : libellé, validation requise, activation.
+ * Le code (nommage), la catégorie et la rubrique ne changent pas après la création (T5).
+ */
 class UpdateDocumentTypeRequest extends FormRequest
 {
     public function authorize(): bool
@@ -13,14 +15,15 @@ class UpdateDocumentTypeRequest extends FormRequest
         return true;
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     public function rules(): array
     {
         return [
-            'name' => ['sometimes', 'required', 'string', 'max:120'],
+            'name' => ['sometimes', 'required', 'string', 'min:3', 'max:120'],
             'requires_validation' => ['sometimes', 'boolean'],
-            'file_extensions' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'description' => ['sometimes', 'nullable', 'string'],
-            'code' => ['sometimes', Rule::unique('document_types', 'code')->where('company_id', $this->user()?->company_id)->ignore($this->route('documentType'))],
+            'is_active' => ['sometimes', 'boolean'],
         ];
     }
 }

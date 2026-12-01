@@ -75,7 +75,7 @@ class DocumentStorageService
     /**
      * Retourne l'extension (en minuscules) si le fichier est accepté.
      */
-    public function check(UploadedFile $file): string
+    public function check(UploadedFile $file, ?int $maxBytes = null): string
     {
         if (! $file->isValid()) {
             throw ValidationException::withMessages(['files' => 'Le fichier n\'a pas pu être reçu.']);
@@ -89,8 +89,11 @@ class DocumentStorageService
             ]);
         }
 
-        if ($file->getSize() > self::MAX_BYTES) {
-            throw ValidationException::withMessages(['files' => 'Le fichier dépasse 500 Mo.']);
+        // Taille maximale réglée dans les Paramètres (S3), jamais au-delà du plafond Q-04.
+        $max = min($maxBytes ?? self::MAX_BYTES, self::MAX_BYTES);
+
+        if ($file->getSize() > $max) {
+            throw ValidationException::withMessages(['files' => 'Le fichier dépasse la taille maximale autorisée ('.intdiv($max, 1024 * 1024).' Mo).']);
         }
 
         if ($file->getSize() === 0) {

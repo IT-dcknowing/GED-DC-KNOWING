@@ -28,32 +28,8 @@ class FolderPolicy
 
     public function view(User $user, Folder $folder): bool
     {
-        // Logique existante : matrice d'accès et visibilité par client.
-        if (Folder::query()->visibleTo($user)->whereKey($folder->getKey())->exists()) {
-            return true;
-        }
-
-        // Accès exceptionnel via access_grant sur le dossier lui-même (lot 2.4).
-        if (AccessGrant::query()
-            ->where('user_id', $user->id)
-            ->where('grantable_type', Folder::class)
-            ->where('grantable_id', $folder->id)
-            ->exists()
-        ) {
-            return true;
-        }
-
-        // Accès exceptionnel via access_grant sur le client associé au dossier.
-        if ($folder->client_id && AccessGrant::query()
-            ->where('user_id', $user->id)
-            ->where('grantable_type', \App\Models\Client::class)
-            ->where('grantable_id', $folder->client_id)
-            ->exists()
-        ) {
-            return true;
-        }
-
-        return false;
+        // Lot 2.4 : le périmètre (rôle et accès nominatifs) est calculé par le scope visibleTo.
+        return Folder::query()->visibleTo($user)->whereKey($folder->getKey())->exists();
     }
 
     public function create(User $user, Folder $parent): bool

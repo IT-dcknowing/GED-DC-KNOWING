@@ -110,6 +110,30 @@ final class DocumentTree
         ];
     }
 
+    /**
+     * Rubriques de rangement possibles pour un type de document (Paramètres, création d'un type) :
+     * clé du modèle, libellé lisible et espace.
+     *
+     * @return list<array{key: string, label: string, space: string}>
+     */
+    public static function targets(): array
+    {
+        $targets = [['key' => self::INBOX, 'label' => self::INBOX_NAME, 'space' => 'client']];
+        $walk = function (array $nodes, string $prefix, string $label, string $space) use (&$walk, &$targets): void {
+            foreach ($nodes as $node) {
+                $key = $prefix.'/'.$node['key'];
+                $text = $label.' › '.$node['code'].' '.$node['name'];
+                $targets[] = ['key' => $key, 'label' => $text, 'space' => $space];
+                $walk($node['children'], $key, $text, $space);
+            }
+        };
+        $walk(self::permanent(), self::PERMANENT, self::PERMANENT_NAME, 'client');
+        $walk(self::exercise(), self::EXERCISE, 'EX_AAAA', 'client');
+        $walk(self::cabinet(), 'cab', 'Espace Cabinet', 'cabinet');
+
+        return $targets;
+    }
+
     public static function exerciseName(int $year): string
     {
         return 'EX_'.$year;

@@ -2,10 +2,14 @@
 
 namespace App\Http\Requests\Organisation;
 
-use App\Models\DocumentType;
+use App\Support\DocumentTree;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
+/**
+ * Création d'un type de document (Paramètres, décision S1) : code définitif (sert au nommage,
+ * sans « _ »), libellé, catégorie, rubrique de rangement ; l'espace découle de la rubrique.
+ */
 class StoreDocumentTypeRequest extends FormRequest
 {
     public function authorize(): bool
@@ -13,15 +17,31 @@ class StoreDocumentTypeRequest extends FormRequest
         return true;
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     public function rules(): array
     {
         return [
-            'document_category_id' => ['required', 'integer', 'exists:document_categories,id'],
-            'code' => ['required', 'string', 'max:10', Rule::unique('document_types', 'code')->where('company_id', $this->user()?->company_id)],
-            'name' => ['required', 'string', 'max:120'],
+            'document_category_id' => ['required', 'integer', Rule::exists('document_categories', 'id')->where('company_id', $this->user()?->company_id)],
+            'code' => ['required', 'string', 'regex:/^[A-Z0-9][A-Z0-9-]{1,9}$/', Rule::unique('document_types', 'code')->where('company_id', $this->user()?->company_id)],
+            'name' => ['required', 'string', 'min:3', 'max:120'],
+            'target' => ['required', 'string', Rule::in(array_column(DocumentTree::targets(), 'key'))],
             'requires_validation' => ['sometimes', 'boolean'],
-            'file_extensions' => ['nullable', 'string', 'max:255'],
-            'description' => ['nullable', 'string'],
+            'cabinet_only' => ['sometimes', 'boolean'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'code.regex' => 'Code de 2 à 10 caractères : majuscules, chiffres et tirets, sans « _ » (séparateur du nommage).',
+            'code.unique' => 'Ce code est déjà utilisé.',
+            'target.in' => 'Choisissez la rubrique de rangement.',
+            'document_category_id.exists' => 'Choisissez une catégorie.',
         ];
     }
 }

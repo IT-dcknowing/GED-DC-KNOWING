@@ -13,146 +13,91 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Gestion des droits par périmètre (lot 2.4, CDC section 6, Q-01).
+ * Accès nominatifs (lot 2.4, décisions P1 à P5) : attribution et retrait, journalisés.
  *
- * Permet au Super Administrateur (permission access-grants.manage) d'attribuer
- * et de révoquer des autorisations exceptionnelles à un utilisateur sur un
- * périmètre donné (client, dossier ou département).
- *
- * Exemples d'usage :
- *  - un auditeur reçoit un accès en lecture sur un client spécifique ;
- * * un stagiaire reçoit un accès en dépôt sur un dossier spécifique.
- *
- * Règles :
- *  - un accès ne peut pas être dupliqué (unicité user + périmètre + permission) ;
- *  - toute attribution et suppression est journalisée (access.grant.created / access.grant.revoked).
+ * Bénéficiaires : comptes de portée « département » ou « nominatif » (Responsable de département,
+ * Collaborateur, Stagiaire, Auditeur) ; les portées « cabinet » voient déjà toute la compagnie.
+ * Un seul accès par compte et par périmètre (on retire puis on attribue pour changer le mode).
  */
 class AccessGrantService
 {
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
-     * Attribue un droit d'accès à un utilisateur sur un périmètre.
-     *
-     * @param  array{user_id: int, grantable_type: string, grantable_id: int, permission: string}  $data
+     * @param  array{user_id: int, type: string, target_id: int, mode: string, ends_on?: string|null}  $data
      */
     public function grant(array $data, User $actor): AccessGrant
     {
         return DB::transaction(function () use ($data, $actor) {
-            $user = User::query()->lockForUpdate()->findOrFail($data['user_id']);
+            $user = User::query()->where('company_id', $actor->company_id)->find($data['user_id']);
 
-            // Vérifie que le périmètre existe.
-            $this->ensurePerimeterExists($data['grantable_type'], $data['grantable_id']);
+            if ($user === null) {
+                throw ValidationException::withMessages(['user_id' => 'Ce compte n\'appartient pas à votre compagnie.']);
+            }
 
-            // Vérifie l'unicité (un droit par utilisateur, périmètre et permission).
-            if (AccessGrant::query()
-                ->where('user_id', $user->id)
-                ->where('grantable_type', $data['grantable_type'])
-                ->where('grantable_id', $data['grantable_id'])
-                ->where('permission', $data['permission'])
-                ->exists()
-            ) {
-                throw ValidationException::withMessages([
-                    'permission' => 'Ce droit d\'accès est déjà attribué à cet utilisateur sur ce périmètre.',
-                ]);
+            if ($user->hasCompanyWideScope()) {
+                throw ValidationException::withMessages(['user_id' => 'Ce compte voit déjà toute la compagnie : un accès nominatif est inutile.']);
+            }
+
+            $this->ensureTarget($data['type'], (int) $data['target_id']);
+
+            if (AccessGrant::query()->where('user_id', $user->id)->where('grantable_type', $data['type'])->where('grantable_id', $data['target_id'])->exists()) {
+                throw ValidationException::withMessages(['target_id' => 'Ce compte a déjà un accès sur ce périmètre : retirez-le pour en changer le mode.']);
             }
 
             $grant = AccessGrant::create([
+                'company_id' => $actor->company_id,
                 'user_id' => $user->id,
-                'grantable_type' => $data['grantable_type'],
-                'grantable_id' => $data['grantable_id'],
-                'permission' => $data['permission'],
+                'grantable_type' => $data['type'],
+                'grantable_id' => (int) $data['target_id'],
+                'permission' => $data['mode'],
+                'mode' => $data['mode'],
+                'ends_on' => $data['ends_on'] ?? null,
                 'created_by' => $actor->id,
             ]);
 
-            $this->audit->log(
-                AuditEvent::AccessGrantCreated,
-                true,
-                $user,
-                null,
-                ['grant' => $grant->auditReference(), 'granted_by' => $actor->id],
-                actor: $actor,
-            );
+            $this->audit->log(AuditEvent::AccessGrantCreated, true, $user, details: [
+                'grant' => $grant->auditReference() + ['target' => self::targetLabel($grant)],
+            ], actor: $actor);
 
-            return $grant->load('user');
+            return $grant;
         });
     }
 
-    /**
-     * Révoque un droit d'accès.
-     *
-     * @param  array{user_id: int, grantable_type: string, grantable_id: int, permission: string}  $data
-     */
-    public function revoke(array $data, User $actor): void
+    public function revoke(AccessGrant $grant, User $actor): void
     {
-        DB::transaction(function () use ($data, $actor) {
-            $user = User::query()->findOrFail($data['user_id']);
+        $label = self::targetLabel($grant);
+        $reference = $grant->auditReference();
+        $grant->delete();
 
-            $deleted = AccessGrant::query()
-                ->where('user_id', $user->id)
-                ->where('grantable_type', $data['grantable_type'])
-                ->where('grantable_id', $data['grantable_id'])
-                ->where('permission', $data['permission'])
-                ->delete();
-
-            if (! $deleted) {
-                throw ValidationException::withMessages([
-                    'permission' => 'Aucun droit d\'accès correspondant n\'a été trouvé.',
-                ]);
-            }
-
-            $this->audit->log(
-                AuditEvent::AccessGrantRevoked,
-                true,
-                $user,
-                null,
-                ['grant' => $data, 'revoked_by' => $actor->id],
-                actor: $actor,
-            );
-        });
+        $this->audit->log(AuditEvent::AccessGrantRevoked, true, User::query()->find($grant->user_id), details: [
+            'grant' => $reference + ['target' => $label],
+        ], actor: $actor);
     }
 
-    /**
-     * Retourne tous les droits d'accès d'un utilisateur.
-     *
-     * @return \Illuminate\Database\Eloquent\Collection<int, AccessGrant>
-     */
-    public function grantsForUser(User $user): \Illuminate\Database\Eloquent\Collection
+    /** Libellé lisible du périmètre d'un accès. */
+    public static function targetLabel(AccessGrant $grant): string
     {
-        return AccessGrant::query()->where('user_id', $user->id)->with('user')->orderBy('created_at', 'desc')->get();
+        return match ($grant->grantable_type) {
+            AccessGrant::TYPE_CLIENT => (fn ($c) => $c ? $c->code.' · '.$c->name : 'Client supprimé')(Client::query()->find($grant->grantable_id)),
+            AccessGrant::TYPE_DEPARTMENT => (fn ($d) => $d ? 'Département '.$d->name : 'Département supprimé')(Department::query()->find($grant->grantable_id)),
+            AccessGrant::TYPE_FOLDER => (fn ($f) => $f ? $f->path : 'Dossier supprimé')(Folder::query()->find($grant->grantable_id)),
+            default => $grant->grantable_type.' #'.$grant->grantable_id,
+        };
     }
 
-    /**
-     * Retourne tous les droits d'accès sur un périmètre donné.
-     *
-     * @return \Illuminate\Database\Eloquent\Collection<int, AccessGrant>
-     */
-    public function grantsOnPerimeter(string $grantableType, int $grantableId): \Illuminate\Database\Eloquent\Collection
-    {
-        return AccessGrant::query()
-            ->where('grantable_type', $grantableType)
-            ->where('grantable_id', $grantableId)
-            ->with('user')
-            ->orderBy('created_at', 'desc')
-            ->get();
-    }
-
-    /**
-     * Vérifie que le périmètre cible existe.
-     */
-    private function ensurePerimeterExists(string $type, int $id): void
+    private function ensureTarget(string $type, int $id): void
     {
         $exists = match ($type) {
-            Client::class => Client::query()->whereKey($id)->exists(),
-            Folder::class => Folder::query()->whereKey($id)->exists(),
-            Department::class => Department::query()->whereKey($id)->exists(),
+            AccessGrant::TYPE_CLIENT => Client::query()->whereKey($id)->exists(),
+            AccessGrant::TYPE_DEPARTMENT => Department::query()->whereKey($id)->exists(),
+            // Dossiers de clients seulement : l'Espace Cabinet suit ses propres règles (X7).
+            AccessGrant::TYPE_FOLDER => Folder::query()->whereKey($id)->where('space', 'client')->exists(),
             default => false,
         };
 
         if (! $exists) {
-            throw ValidationException::withMessages([
-                'grantable_id' => 'Ce périmètre n\'existe pas.',
-            ]);
+            throw ValidationException::withMessages(['target_id' => 'Ce périmètre n\'existe pas dans votre compagnie.']);
         }
     }
 }

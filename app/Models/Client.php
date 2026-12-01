@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\BelongsToCompany;
 use App\Enums\RoleName;
+use App\Services\Organisation\PerimeterService;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -81,18 +82,52 @@ class Client extends Model
      */
     public function scopeVisibleTo(Builder $query, User $user): void
     {
+        // Lot 2.4 : clients du rôle, plus ceux ouverts par des accès nominatifs, y compris les
+        // clients dont seul un dossier est ouvert (navigation jusqu'à ce dossier).
+        $this->applyPerimeter($query, $user, true);
+    }
+
+    /**
+     * Clients entièrement ouverts (rôle, accès « client » ou « département ») : leurs dossiers et
+     * leurs documents sont tous visibles.
+     *
+     * @param  Builder<Client>  $query
+     */
+    public function scopeFullyVisibleTo(Builder $query, User $user): void
+    {
+        $this->applyPerimeter($query, $user, false);
+    }
+
+    /**
+     * @param  Builder<Client>  $query
+     */
+    private function applyPerimeter(Builder $query, User $user, bool $withFolderGrants): void
+    {
         if ($user->hasCompanyWideScope()) {
             return;
         }
 
-        if ($user->department_id !== null && $user->hasDepartmentScope()) {
-            $query->whereHas('departments', fn (Builder $q) => $q->whereKey($user->department_id));
+        $ids = PerimeterService::grantedClientIds($user);
+        if ($withFolderGrants) {
+            $ids = array_values(array_unique(array_merge($ids, PerimeterService::grantedFolders($user)->pluck('client_id')->map(fn ($id) => (int) $id)->all())));
+        }
+        $department = $user->department_id !== null && $user->hasDepartmentScope();
+
+        if (! $department && $ids === []) {
+            // Stagiaire, Auditeur sans accès nominatif : aucun client.
+            $query->whereRaw('1 = 0');
 
             return;
         }
 
-        // Stagiaire et Auditeur : aucun client avant les autorisations du lot 2.4.
-        $query->whereRaw('1 = 0');
+        $query->where(function (Builder $q) use ($department, $user, $ids) {
+            if ($department) {
+                $q->whereHas('departments', fn (Builder $d) => $d->whereKey($user->department_id));
+            }
+            if ($ids !== []) {
+                $q->orWhereIn('clients.id', $ids);
+            }
+        });
     }
 
     /**

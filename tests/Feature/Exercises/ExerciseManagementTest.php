@@ -75,7 +75,8 @@ class ExerciseManagementTest extends TestCase
             ->assertJsonPath('data.annee', 2025)
             ->assertJsonPath('data.statut', 'actif')
             ->assertJsonPath('data.statut_label', 'Actif')
-            ->assertJsonPath('data.documents_count', null)
+            ->assertJsonPath('data.documents_count', 0)
+            ->assertJsonPath('data.archive', null)
             ->assertJsonPath('data.folder.is_read_only', false);
 
         $folder = $this->exerciseFolder($this->client, 2025);

@@ -2,351 +2,175 @@
 
 namespace Tests\Feature\AccessGrants;
 
+use App\Enums\AuditEvent;
 use App\Enums\RoleName;
 use App\Models\AccessGrant;
+use App\Models\AuditLog;
 use App\Models\Client;
 use App\Models\Department;
+use App\Models\DocumentType;
 use App\Models\Folder;
 use App\Models\User;
+use App\Services\Organisation\ExerciseService;
+use App\Services\Organisation\FolderService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\Feature\Auth\Concerns\InteractsWithAuth;
 use Tests\TestCase;
 
 /**
- * Lot 2.4 : Droits par périmètre (access_grants).
- *
- * Règles testées :
- * - Attribution d'un droit d'accès (permission access-grants.manage)
- * - Refus sans la permission
- * - Révocation d'un droit d'accès
- * - Unicité (pas de doublon user + périmètre + permission)
- * - Un access_grant sur un client donne accès à ce client (ClientPolicy)
- * - Un access_grant sur un dossier donne accès à ce dossier (FolderPolicy)
- * - Journal d'audit des changements de droits
+ * Droits par périmètre (lot 2.4, décisions P1 à P5) : un accès = compte + périmètre (client,
+ * département, dossier) + mode « consultation » ou « consultation et dépôt » + date de fin
+ * facultative ; les listes, fiches et documents suivent le périmètre, avec héritage vers le bas.
  */
 class AccessGrantManagementTest extends TestCase
 {
     use InteractsWithAuth, RefreshDatabase;
 
+    private User $admin;
+
+    private User $intern;
+
     private Department $compta;
 
-    private Client $client;
+    private Client $kanga;
 
-    private Folder $folder;
+    private Client $atlas;
 
     protected function setUp(): void
     {
         parent::setUp();
         $this->setUpAuth();
+        Storage::fake('local');
 
         $this->compta = Department::create(['code' => 'DEP-01', 'name' => 'Comptabilité', 'is_active' => true]);
+        $social = Department::create(['code' => 'DEP-02', 'name' => 'Social', 'is_active' => true]);
+        app(FolderService::class)->ensureCabinetTree();
+        $this->kanga = $this->client('CLI-0042', 'KANGA DISTRIBUTION', $this->compta);
+        $this->atlas = $this->client('CLI-0050', 'ATLAS BTP', $social);
 
-        $this->client = Client::create([
-            'code' => 'CLI-0001',
-            'name' => 'CLIENT TEST',
-            'is_active' => true,
-        ]);
-        $this->client->departments()->attach($this->compta->id);
-
-        $this->folder = Folder::create([
-            'parent_id' => null,
-            'client_id' => $this->client->id,
-            'name' => 'TEST-DOSSIER',
-            'path' => 'TEST-DOSSIER',
-            'depth' => 1,
-            'level' => 1,
-            'kind' => 'free',
-            'is_restricted' => false,
-            'is_read_only' => false,
-            'is_system' => false,
-            'created_by' => null,
-        ]);
+        $this->admin = $this->makeUser(RoleName::CompanyAdmin);
+        $this->intern = $this->makeUser(RoleName::Intern, ['name' => 'Léa Zabsonré']);
     }
 
-    /* Attribution */
-
-    public function test_super_administrator_can_grant_access_on_client(): void
+    private function client(string $code, string $name, Department $department): Client
     {
-        $admin = $this->makeUser(RoleName::CompanyAdmin);
-        $auditor = $this->makeUser(RoleName::Auditor);
+        $client = Client::create(['code' => $code, 'name' => $name, 'is_active' => true]);
+        $client->departments()->attach($department->id);
+        app(FolderService::class)->createForClient($client);
+        app(ExerciseService::class)->open($client, 2026, null);
 
-        $this->actingAs($admin)
-            ->postJson('/api/v1/admin/access-grants', [
-                'user_id' => $auditor->id,
-                'grantable_type' => Client::class,
-                'grantable_id' => $this->client->id,
-                'permission' => 'documents.download',
-            ])
-            ->assertCreated()
-            ->assertJsonPath('data.permission', 'documents.download')
-            ->assertJsonPath('data.user.id', $auditor->id);
-
-        $this->assertDatabaseHas('access_grants', [
-            'user_id' => $auditor->id,
-            'grantable_type' => Client::class,
-            'grantable_id' => $this->client->id,
-            'permission' => 'documents.download',
-        ]);
+        return $client;
     }
 
-    public function test_grant_access_requires_access_grants_manage_permission(): void
+    private function grant(User $user, string $type, int $target, string $mode = 'consultation', ?string $endsOn = null)
     {
-        $collaborator = $this->makeUser(RoleName::Collaborator, ['department_id' => $this->compta->id]);
-        $auditor = $this->makeUser(RoleName::Auditor);
-
-        $this->actingAs($collaborator)
-            ->postJson('/api/v1/admin/access-grants', [
-                'user_id' => $auditor->id,
-                'grantable_type' => Client::class,
-                'grantable_id' => $this->client->id,
-                'permission' => 'documents.download',
-            ])
-            ->assertForbidden()
-            ->assertJsonPath('code', 'FORBIDDEN');
-
-        $this->assertDatabaseMissing('access_grants', [
-            'user_id' => $auditor->id,
-        ]);
+        return $this->actingAs($this->admin)->postJson('/api/v1/admin/access-grants', array_filter([
+            'user_id' => $user->id, 'type' => $type, 'target_id' => $target, 'mode' => $mode, 'ends_on' => $endsOn,
+        ]));
     }
 
-    public function test_grant_access_duplicate_is_refused(): void
+    private function folder(Client $client, string $key): Folder
     {
-        $admin = $this->makeUser(RoleName::CompanyAdmin);
-        $auditor = $this->makeUser(RoleName::Auditor);
-
-        $this->actingAs($admin)
-            ->postJson('/api/v1/admin/access-grants', [
-                'user_id' => $auditor->id,
-                'grantable_type' => Client::class,
-                'grantable_id' => $this->client->id,
-                'permission' => 'documents.download',
-            ])
-            ->assertCreated();
-
-        $this->actingAs($admin)
-            ->postJson('/api/v1/admin/access-grants', [
-                'user_id' => $auditor->id,
-                'grantable_type' => Client::class,
-                'grantable_id' => $this->client->id,
-                'permission' => 'documents.download',
-            ])
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors(['permission' => 'déjà attribué']);
-
-        $this->assertDatabaseCount('access_grants', 1);
+        return Folder::query()->where('client_id', $client->id)->where('model_key', $key)->firstOrFail();
     }
 
-    public function test_grant_access_on_nonexistent_perimeter_is_refused(): void
+    private function clientNames(User $user): array
     {
-        $admin = $this->makeUser(RoleName::CompanyAdmin);
-        $auditor = $this->makeUser(RoleName::Auditor);
-
-        $this->actingAs($admin)
-            ->postJson('/api/v1/admin/access-grants', [
-                'user_id' => $auditor->id,
-                'grantable_type' => Client::class,
-                'grantable_id' => 999999,
-                'permission' => 'documents.download',
-            ])
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors(['grantable_id']);
-
-        $this->assertDatabaseCount('access_grants', 0);
+        return array_column($this->actingAs($user)->getJson('/api/v1/explorer/clients')->assertOk()->json('data'), 'name');
     }
 
-    /* Révocation */
-
-    public function test_super_administrator_can_revoke_access(): void
+    private function deposit(User $user, string $type = 'FACT-ACH')
     {
-        $admin = $this->makeUser(RoleName::CompanyAdmin);
-        $auditor = $this->makeUser(RoleName::Auditor);
-
-        $this->actingAs($admin)
-            ->postJson('/api/v1/admin/access-grants', [
-                'user_id' => $auditor->id,
-                'grantable_type' => Client::class,
-                'grantable_id' => $this->client->id,
-                'permission' => 'documents.download',
-            ])
-            ->assertCreated();
-
-        $grant = AccessGrant::where('user_id', $auditor->id)->sole();
-
-        $this->actingAs($admin)
-            ->deleteJson('/api/v1/admin/access-grants/'.$grant->id)
-            ->assertOk()
-            ->assertJsonPath('message', 'Droit d\'accès révoqué.');
-
-        $this->assertDatabaseMissing('access_grants', ['id' => $grant->id]);
+        return $this->actingAs($user)->post('/api/v1/documents', [
+            'space' => 'client', 'client_id' => $this->kanga->id,
+            'document_type_id' => DocumentType::query()->where('code', $type)->value('id'),
+            'exercise' => 2026, 'document_date' => '2026-03-15', 'label' => 'Piece de test',
+            'files' => [UploadedFile::fake()->createWithContent('p.pdf', "%PDF-1.4\n% ".uniqid()."\n%%EOF\n")],
+        ], ['Accept' => 'application/json']);
     }
 
-    public function test_revoke_nonexistent_grant_is_refused(): void
+    public function test_an_intern_sees_nothing_until_a_client_is_granted(): void
     {
-        $admin = $this->makeUser(RoleName::CompanyAdmin);
-        $auditor = $this->makeUser(RoleName::Auditor);
+        $this->assertSame([], $this->clientNames($this->intern));
 
-        // Crée un grant sur un autre client pour que l'URL existe mais le permission ne corresponde pas.
-        $this->actingAs($admin)
-            ->postJson('/api/v1/admin/access-grants', [
-                'user_id' => $auditor->id,
-                'grantable_type' => Client::class,
-                'grantable_id' => $this->client->id,
-                'permission' => 'documents.download',
-            ])
-            ->assertCreated();
+        $this->grant($this->intern, 'client', $this->kanga->id)->assertCreated()
+            ->assertJsonPath('data.target', 'CLI-0042 · KANGA DISTRIBUTION')
+            ->assertJsonPath('data.mode_label', 'Consultation');
 
-        // Tente de révoquer une permission qui n'existe pas sur ce grant (via une requête DELETE sur le grant existant
-        // mais avec des données de permission différentes - ce qui ne correspond pas à l'API actuelle).
-        // L'API actuelle révoque par ID de grant, donc on teste la suppression d'un grant inexistant.
-        $this->actingAs($admin)
-            ->deleteJson('/api/v1/admin/access-grants/999999')
-            ->assertNotFound();
+        $this->assertSame(['KANGA DISTRIBUTION'], $this->clientNames($this->intern));
+        $this->actingAs($this->intern)->getJson("/api/v1/clients/{$this->kanga->id}")->assertOk();
+        $this->actingAs($this->intern)->getJson("/api/v1/clients/{$this->atlas->id}")->assertForbidden();
     }
 
-    /* Accès via ClientPolicy */
-
-    public function test_access_grant_on_client_gives_access_to_client(): void
+    public function test_the_consultation_mode_forbids_deposits_and_the_deposit_mode_allows_them(): void
     {
-        $admin = $this->makeUser(RoleName::CompanyAdmin);
-        $auditor = $this->makeUser(RoleName::Auditor);
+        $this->grant($this->intern, 'client', $this->kanga->id)->assertCreated();
+        $this->deposit($this->intern)->assertUnprocessable()->assertJsonValidationErrors(['folder_id' => 'consultation seule']);
 
-        // L'auditeur ne voit pas le client par défaut.
-        $this->actingAs($auditor)
-            ->getJson('/api/v1/clients/'.$this->client->id)
-            ->assertForbidden();
-
-        // Le super admin attribue un droit d'accès.
-        $this->actingAs($admin)
-            ->postJson('/api/v1/admin/access-grants', [
-                'user_id' => $auditor->id,
-                'grantable_type' => Client::class,
-                'grantable_id' => $this->client->id,
-                'permission' => 'documents.download',
-            ])
-            ->assertCreated();
-
-        // L'auditeur voit maintenant le client.
-        $this->actingAs($auditor)
-            ->getJson('/api/v1/clients/'.$this->client->id)
-            ->assertOk()
-            ->assertJsonPath('data.code', 'CLI-0001');
+        $grant = AccessGrant::query()->sole();
+        $this->actingAs($this->admin)->deleteJson("/api/v1/admin/access-grants/{$grant->id}")->assertOk();
+        $this->grant($this->intern, 'client', $this->kanga->id, 'depot')->assertCreated();
+        $this->deposit($this->intern)->assertCreated();
     }
 
-    /* Accès via FolderPolicy */
-
-    public function test_access_grant_on_folder_gives_access_to_folder(): void
+    public function test_a_department_grant_opens_all_its_clients(): void
     {
-        $admin = $this->makeUser(RoleName::CompanyAdmin);
-        $auditor = $this->makeUser(RoleName::Auditor);
+        $this->grant($this->intern, 'department', $this->compta->id)->assertCreated();
 
-        // L'auditeur ne voit pas le dossier par défaut.
-        $this->actingAs($auditor)
-            ->getJson('/api/v1/folders/'.$this->folder->id)
-            ->assertForbidden();
-
-        // Le super admin attribue un droit d'accès sur le dossier.
-        $this->actingAs($admin)
-            ->postJson('/api/v1/admin/access-grants', [
-                'user_id' => $auditor->id,
-                'grantable_type' => Folder::class,
-                'grantable_id' => $this->folder->id,
-                'permission' => 'documents.download',
-            ])
-            ->assertCreated();
-
-        // L'auditeur voit maintenant le dossier.
-        $this->actingAs($auditor)
-            ->getJson('/api/v1/folders/'.$this->folder->id)
-            ->assertOk()
-            ->assertJsonPath('data.id', $this->folder->id);
+        $this->assertSame(['KANGA DISTRIBUTION'], $this->clientNames($this->intern));
     }
 
-    public function test_access_grant_on_client_gives_access_to_its_folders(): void
+    public function test_a_folder_grant_opens_its_subtree_and_shows_its_parents_for_navigation_only(): void
     {
-        $admin = $this->makeUser(RoleName::CompanyAdmin);
-        $auditor = $this->makeUser(RoleName::Auditor);
+        $manager = $this->makeUser(RoleName::GedManager);
+        $tva = $this->folder($this->kanga, 'ex/fx/tva');
+        $this->deposit($manager, 'DECL-TVA')->assertCreated();
+        $this->deposit($manager, 'FACT-ACH')->assertCreated();
 
-        // Le super admin attribue un droit d'accès sur le client.
-        $this->actingAs($admin)
-            ->postJson('/api/v1/admin/access-grants', [
-                'user_id' => $auditor->id,
-                'grantable_type' => Client::class,
-                'grantable_id' => $this->client->id,
-                'permission' => 'documents.download',
-            ])
-            ->assertCreated();
+        $this->grant($this->intern, 'folder', $tva->id)->assertCreated();
 
-        // L'auditeur voit maintenant les dossiers de ce client.
-        $this->actingAs($auditor)
-            ->getJson('/api/v1/folders/'.$this->folder->id)
-            ->assertOk()
-            ->assertJsonPath('data.id', $this->folder->id);
+        $this->assertSame(['KANGA DISTRIBUTION'], $this->clientNames($this->intern));
+        $tree = array_column($this->actingAs($this->intern)->getJson("/api/v1/explorer/tree?space=client&client_id={$this->kanga->id}")->assertOk()->json('data'), 'model_key');
+        $this->assertContains('ex/fx/tva', $tree);
+        $this->assertContains('ex/fx', $tree);
+        $this->assertNotContains('ex/pc/ach', $tree);
+
+        $this->assertCount(1, $this->actingAs($this->intern)->getJson("/api/v1/explorer/documents?folder_id={$tva->id}")->json('data'));
+        $achats = $this->folder($this->kanga, 'ex/pc/ach');
+        $this->actingAs($this->intern)->getJson("/api/v1/explorer/documents?folder_id={$achats->id}")->assertForbidden();
     }
 
-    /* Journal d'audit */
-
-    public function test_grant_and_revoke_are_journaled(): void
+    public function test_an_expired_grant_no_longer_counts(): void
     {
-        $admin = $this->makeUser(RoleName::CompanyAdmin);
-        $auditor = $this->makeUser(RoleName::Auditor);
+        $this->grant($this->intern, 'client', $this->kanga->id, 'consultation', now()->addDay()->toDateString())->assertCreated();
+        $this->assertSame(['KANGA DISTRIBUTION'], $this->clientNames($this->intern));
 
-        $this->actingAs($admin)
-            ->postJson('/api/v1/admin/access-grants', [
-                'user_id' => $auditor->id,
-                'grantable_type' => Client::class,
-                'grantable_id' => $this->client->id,
-                'permission' => 'documents.download',
-            ])
-            ->assertCreated();
-
-        $this->assertDatabaseHas('audit_logs', [
-            'event' => 'admin.access-grant.created',
-            'user_id' => $auditor->id,
-        ]);
-
-        $grant = AccessGrant::where('user_id', $auditor->id)->sole();
-
-        $this->actingAs($admin)
-            ->deleteJson('/api/v1/admin/access-grants/'.$grant->id)
-            ->assertOk();
-
-        $this->assertDatabaseHas('audit_logs', [
-            'event' => 'admin.access-grant.revoked',
-            'user_id' => $auditor->id,
-        ]);
+        AccessGrant::query()->update(['ends_on' => now()->subDay()->toDateString()]);
+        $this->assertSame([], $this->clientNames($this->intern));
+        $this->actingAs($this->admin)->getJson("/api/v1/admin/access-grants?user_id={$this->intern->id}")->assertJsonPath('data.0.expired', true);
     }
 
-    /* Listage */
-
-    public function test_list_access_grants_filtered_by_user(): void
+    public function test_grants_are_validated_journaled_and_reserved_to_the_permission(): void
     {
-        $admin = $this->makeUser(RoleName::CompanyAdmin);
-        $auditor = $this->makeUser(RoleName::Auditor);
-        $other = $this->makeUser(RoleName::Collaborator);
+        $this->grant($this->intern, 'client', 999999)->assertUnprocessable()->assertJsonValidationErrors(['target_id']);
+        $this->grant($this->intern, 'folder', Folder::query()->where('space', 'cabinet')->value('id'))->assertUnprocessable()->assertJsonValidationErrors(['target_id']);
+        $this->grant($this->makeUser(RoleName::Director), 'client', $this->kanga->id)->assertUnprocessable()->assertJsonValidationErrors(['user_id']);
+        $this->grant($this->intern, 'client', $this->kanga->id, 'consultation', now()->subDay()->toDateString())->assertUnprocessable()->assertJsonValidationErrors(['ends_on']);
 
-        $this->actingAs($admin)
-            ->postJson('/api/v1/admin/access-grants', [
-                'user_id' => $auditor->id,
-                'grantable_type' => Client::class,
-                'grantable_id' => $this->client->id,
-                'permission' => 'documents.download',
-            ])
-            ->assertCreated();
+        $this->grant($this->intern, 'client', $this->kanga->id)->assertCreated();
+        $this->grant($this->intern, 'client', $this->kanga->id, 'depot')->assertUnprocessable()->assertJsonValidationErrors(['target_id']);
+        $id = AccessGrant::query()->sole()->id;
+        $this->actingAs($this->admin)->deleteJson("/api/v1/admin/access-grants/{$id}")->assertOk();
 
-        $this->actingAs($admin)
-            ->postJson('/api/v1/admin/access-grants', [
-                'user_id' => $other->id,
-                'grantable_type' => Client::class,
-                'grantable_id' => $this->client->id,
-                'permission' => 'documents.download',
-            ])
-            ->assertCreated();
+        $this->assertSame(1, AuditLog::query()->where('event', AuditEvent::AccessGrantCreated->value)->count());
+        $this->assertSame('CLI-0042 · KANGA DISTRIBUTION', AuditLog::query()->where('event', AuditEvent::AccessGrantRevoked->value)->sole()->details['grant']['target']);
 
-        $response = $this->actingAs($admin)
-            ->getJson('/api/v1/admin/access-grants?user_id='.$auditor->id)
-            ->assertOk();
-
-        $this->assertCount(1, $response->json('data'));
-        $this->assertSame($auditor->id, $response->json('data.0.user.id'));
+        $ged = $this->makeUser(RoleName::GedManager);
+        $this->actingAs($ged)->postJson('/api/v1/admin/access-grants', ['user_id' => $this->intern->id, 'type' => 'client', 'target_id' => $this->kanga->id, 'mode' => 'consultation'])->assertForbidden();
+        $targets = $this->actingAs($this->admin)->getJson("/api/v1/admin/access-grants/targets?client_id={$this->kanga->id}")->assertOk()->json();
+        $this->assertContains('KANGA DISTRIBUTION', array_column($targets['clients'], 'name'));
+        $this->assertNotEmpty($targets['folders']);
     }
 }

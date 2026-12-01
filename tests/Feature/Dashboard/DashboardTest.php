@@ -69,9 +69,10 @@ class DashboardTest extends TestCase
         $this->assertSame(3, $kpis['clients']);
         $this->assertSame(1, $kpis['active_exercises']);
         $this->assertSame(1, $kpis['closed_exercises']);
-        // Aucun chiffre inventé pour les modules non livrés.
-        $this->assertNull($kpis['documents']);
-        $this->assertNull($kpis['pending']);
+        // Indicateurs documentaires réels (aucun document dans ce jeu de données).
+        $this->assertSame(0, $kpis['documents']);
+        $this->assertSame(0, $kpis['pending']);
+        $this->assertSame(0, $kpis['rejected']);
 
         $departments = collect($data['departments'])->pluck('clients', 'code');
         $this->assertSame(2, $departments['DEP-01']);

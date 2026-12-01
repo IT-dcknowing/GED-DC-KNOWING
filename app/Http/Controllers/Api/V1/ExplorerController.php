@@ -100,7 +100,8 @@ class ExplorerController extends Controller
     {
         $this->denyPlatform($request->user());
 
-        $types = DocumentType::query()->with('category:id,name')->orderBy('position')->orderBy('name')->get();
+        // Types désactivés (Paramètres) : absents du dépôt guidé.
+        $types = DocumentType::query()->where('is_active', true)->with('category:id,name')->orderBy('position')->orderBy('name')->get();
 
         return response()->json(['data' => $types->map(fn (DocumentType $t) => [
             'id' => $t->id,

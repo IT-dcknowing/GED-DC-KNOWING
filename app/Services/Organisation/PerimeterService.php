@@ -2,240 +2,136 @@
 
 namespace App\Services\Organisation;
 
-use App\Enums\RoleName;
 use App\Models\AccessGrant;
-use App\Models\Client;
-use App\Models\Department;
 use App\Models\Folder;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
- * Service de périmètre (lot 2.4, CDC section 6, Q-01).
+ * Périmètre d'un compte (lot 2.4, décisions P1 à P5 du 27/11/2026) : seule source de vérité pour
+ * les listes, les fiches et les documents.
  *
- * Calcule pour chaque utilisateur les clients, dossiers et départements
- * visibles et modifiables, en combinant :
- *  - le rôle de l'utilisateur (cabinet-wide ou département) ;
- *  - son département de rattachement ;
- *  - les autorisations exceptionnelles (access_grants) ;
- *  - l'héritage vers le bas de l'arborescence documentaire.
- *
- * Règles validées :
- *  - Rôles cabinet-wide (Super Admin, Directeur, Resp. GED) : voient tout le cabinet.
- *  - Responsable de Département et Collaborateur : voient les clients de leur département.
- *  - Stagiaire et Auditeur : aucun client par défaut, seulement via access_grants.
- *  - Héritage vers le bas de l'arborescence : un droit sur un dossier s'applique à ses enfants.
- *  - Espaces restreints fermés par défaut (déjà dans FolderService::visibleTo).
- *  - Lecture seule prioritaire sur tout droit (déjà dans FolderPolicy).
+ * - Portée « cabinet » (Directeur, Responsable GED, Administrateur) : toute la compagnie.
+ * - Portée « département » (Responsable de département, Collaborateur) : les clients de son département.
+ * - Accès nominatifs (access_grants) en plus, pour les bénéficiaires (Responsable de département,
+ *   Collaborateur, Stagiaire, Auditeur) : un client, un département (ses clients) ou un dossier d'un
+ *   client (et ses sous-dossiers, héritage vers le bas ; ses dossiers parents restent visibles pour
+ *   la navigation, sans leurs documents).
+ * - Mode « consultation » ou « consultation et dépôt » ; les actions restent celles du rôle.
+ * - Un accès dont la date de fin est dépassée ne compte plus.
  */
 class PerimeterService
 {
     /**
-     * Rôles qui voient tout le cabinet sans restriction de département.
-     */
-    private const CABINET_WIDE_ROLES = [
-        RoleName::SuperAdmin,
-        RoleName::CompanyAdmin,
-        RoleName::Director,
-        RoleName::GedManager,
-    ];
-
-    /**
-     * Clients visibles par un utilisateur, selon son rôle, son département et ses access_grants.
+     * Accès en cours d'un compte (sans dépendre du compte connecté : utilisable en ligne de commande).
      *
-     * @return Collection<int, Client>
+     * @return Collection<int, AccessGrant>
      */
-    public function visibleClients(User $user): Collection
+    public static function grants(User $user): Collection
     {
-
-        // Rôles cabinet-wide : tous les clients.
-        if ($user->hasCompanyWideScope()) {
-            return Client::query()->orderBy('name')->get();
+        if ($user->isPlatformAccount() || $user->hasCompanyWideScope()) {
+            return collect();
         }
 
-        // Département obligatoire : Collaborateur et Responsable de Département.
-        if ($user->hasDepartmentScope()) {
-            if (! $user->department_id) {
-                return collect();
-            }
-
-            return Client::query()
-                ->whereHas('departments', fn (Builder $q) => $q->whereKey($user->department_id))
-                ->orderBy('name')
-                ->get();
-        }
-
-        // Stagiaire et Auditeur : seuls les clients via access_grants.
-        return $this->clientsFromAccessGrants($user);
-    }
-
-    /**
-     * Dossiers visibles par un utilisateur, filtrés selon son rôle, son département
-     * et ses access_grants, avec héritage vers le bas de l'arborescence.
-     *
-     * @return Collection<int, Folder>
-     */
-    public function visibleFolders(User $user): Collection
-    {
-
-        // Rôles cabinet-wide : tous les dossiers (sous réserve des espaces restreints déjà filtrés par FolderService).
-        if ($user->hasCompanyWideScope()) {
-            return Folder::query()->orderBy('path')->get();
-        }
-
-        // Département : les dossiers des clients de son département.
-        if ($user->hasDepartmentScope()) {
-            if (! $user->department_id) {
-                return collect();
-            }
-
-            return Folder::query()
-                ->whereHas('client.departments', fn (Builder $q) => $q->whereKey($user->department_id))
-                ->orWhereIn('client_id', Client::query()
-                    ->whereHas('departments', fn (Builder $q) => $q->whereKey($user->department_id))
-                    ->pluck('id'))
-                ->orderBy('path')
-                ->get();
-        }
-
-        // Stagiaire et Auditeur : seuls les dossiers via access_grants.
-        return $this->foldersFromAccessGrants($user);
-    }
-
-    /**
-     * Départements visibles par un utilisateur.
-     *
-     * @return Collection<int, Department>
-     */
-    public function visibleDepartments(User $user): Collection
-    {
-
-        if ($user->hasCompanyWideScope()) {
-            return Department::query()->orderBy('name')->get();
-        }
-
-        if ($user->hasDepartmentScope()) {
-            if (! $user->department_id) {
-                return collect();
-            }
-
-            return Department::query()->whereKey($user->department_id)->get();
-        }
-
-        return collect();
-    }
-
-    /**
-     * Vérifie si un utilisateur a accès à un périmètre donné (client, dossier ou département)
-     * pour une permission spécifique.
-     *
-     * L'accès est accordé si :
-     *  - l'utilisateur a un droit cabinet-wide (rôle) sur le périmètre ;
-     *  - ou l'utilisateur est rattaché au département du périmètre (pour les rôles départementaux) ;
-     *  - ou un access_grant explicite existe.
-     */
-    public function canAccess(User $user, string $grantableType, int $grantableId, string $permission): bool
-    {
-        // Vérifie d'abord un access_grant explicite.
-        if (AccessGrant::query()
+        return AccessGrant::query()->withoutGlobalScopes()
             ->where('user_id', $user->id)
-            ->where('grantable_type', $grantableType)
-            ->where('grantable_id', $grantableId)
-            ->where('permission', $permission)
-            ->exists()
-        ) {
-            return true;
-        }
-
-        // Pour un client : vérifie le département de rattachement.
-        if ($grantableType === Client::class) {
-            $client = Client::query()->find($grantableId);
-            if (! $client) {
-                return false;
-            }
-
-            return $this->userCanAccessClient($user, $client);
-        }
-
-        // Pour un dossier : vérifie le client associé.
-        if ($grantableType === Folder::class) {
-            $folder = Folder::query()->find($grantableId);
-            if (! $folder || ! $folder->client_id) {
-                return false;
-            }
-
-            return $this->userCanAccessClient($user, $folder->client);
-        }
-
-        // Pour un département : vérifie le rattachement direct.
-        if ($grantableType === Department::class) {
-            return $user->department_id === $grantableId;
-        }
-
-        return false;
-    }
-
-    /**
-     * Retourne les clients accessibles via access_grants pour un utilisateur.
-     *
-     * @return Collection<int, Client>
-     */
-    private function clientsFromAccessGrants(User $user): Collection
-    {
-        $grantIds = AccessGrant::query()
-            ->where('user_id', $user->id)
-            ->where('grantable_type', Client::class)
-            ->pluck('grantable_id');
-
-        return Client::query()->whereIn('id', $grantIds)->orderBy('name')->get();
-    }
-
-    /**
-     * Retourne les dossiers accessibles via access_grants pour un utilisateur,
-     * avec héritage vers le bas de l'arborescence.
-     *
-     * @return Collection<int, Folder>
-     */
-    private function foldersFromAccessGrants(User $user): Collection
-    {
-        $grants = AccessGrant::query()
-            ->where('user_id', $user->id)
-            ->where('grantable_type', Folder::class)
+            ->where('company_id', $user->company_id)
+            ->active()
             ->get();
-
-        $folders = collect();
-
-        foreach ($grants as $grant) {
-            $folder = Folder::query()->find($grant->grantable_id);
-            if (! $folder) {
-                continue;
-            }
-
-            // Héritage vers le bas : inclure le dossier et tous ses descendants.
-            $descendants = $folder->descendants();
-            $folders->push($folder);
-            $folders = $folders->merge($descendants);
-        }
-
-        return $folders->unique('id')->sortBy('path');
     }
 
     /**
-     * Vérifie si un utilisateur peut accéder à un client (rôle + département).
+     * Clients entièrement ouverts par des accès (client, ou clients d'un département).
+     *
+     * @param  string|null  $mode  limiter aux accès de ce mode
+     * @return list<int>
      */
-    private function userCanAccessClient(User $user, Client $client): bool
+    public static function grantedClientIds(User $user, ?string $mode = null): array
     {
+        $grants = self::grants($user)->when($mode, fn ($c) => $c->where('mode', $mode));
+        $clients = $grants->where('grantable_type', AccessGrant::TYPE_CLIENT)->pluck('grantable_id');
+        $departments = $grants->where('grantable_type', AccessGrant::TYPE_DEPARTMENT)->pluck('grantable_id');
+
+        if ($departments->isNotEmpty()) {
+            $clients = $clients->merge(DB::table('client_department')->whereIn('department_id', $departments)->pluck('client_id'));
+        }
+
+        return $clients->map(fn ($id) => (int) $id)->unique()->values()->all();
+    }
+
+    /**
+     * Dossiers de clients ouverts par des accès « dossier » (avec leurs sous-dossiers).
+     *
+     * @return Collection<int, Folder>
+     */
+    public static function grantedFolders(User $user, ?string $mode = null): Collection
+    {
+        $ids = self::grants($user)->when($mode, fn ($c) => $c->where('mode', $mode))
+            ->where('grantable_type', AccessGrant::TYPE_FOLDER)->pluck('grantable_id');
+
+        return $ids->isEmpty() ? collect() : Folder::query()->withoutGlobalScopes()
+            ->whereIn('id', $ids)->where('space', 'client')->get(['id', 'path', 'client_id']);
+    }
+
+    /**
+     * Restreint une requête de dossiers aux sous-arborescences ouvertes par des accès « dossier ».
+     *
+     * @param  Builder<Folder>  $query
+     * @param  Collection<int, Folder>  $folders
+     */
+    public static function whereWithinFolders(Builder $query, Collection $folders, bool $withAncestors): void
+    {
+        foreach ($folders as $granted) {
+            $query->orWhere(function (Builder $q) use ($granted, $withAncestors) {
+                $q->where('folders.client_id', $granted->client_id)->where(function (Builder $paths) use ($granted, $withAncestors) {
+                    $paths->withinPath($granted->path);
+
+                    if ($withAncestors) {
+                        // Dossiers parents : visibles pour la navigation seulement.
+                        $parts = explode('/', $granted->path);
+                        $ancestors = [];
+                        for ($i = 1; $i < count($parts); $i++) {
+                            $ancestors[] = implode('/', array_slice($parts, 0, $i));
+                        }
+                        $paths->orWhereIn('folders.path', $ancestors);
+                    }
+                });
+            });
+        }
+    }
+
+    /**
+     * Dépôt, nouvelle version, déplacement vers un dossier (P1) : le rôle décide des actions ; un
+     * accès nominatif ne permet de déposer que s'il est en mode « consultation et dépôt ».
+     */
+    public static function canWrite(User $user, Folder $folder): bool
+    {
+        if ($user->isPlatformAccount()) {
+            return false;
+        }
+
+        if ($folder->space === 'cabinet') {
+            return $user->roleScope() !== 'nominatif';
+        }
 
         if ($user->hasCompanyWideScope()) {
             return true;
         }
 
-        if ($user->hasDepartmentScope()) {
-            return $user->department_id !== null
-                && $client->departments()->whereKey($user->department_id)->exists();
+        if ($user->hasDepartmentScope() && $user->department_id !== null
+            && DB::table('client_department')->where('client_id', $folder->client_id)->where('department_id', $user->department_id)->exists()) {
+            return true;
         }
 
-        return false;
+        if (in_array((int) $folder->client_id, self::grantedClientIds($user, AccessGrant::MODE_DEPOSIT), true)) {
+            return true;
+        }
+
+        return self::grantedFolders($user, AccessGrant::MODE_DEPOSIT)->contains(
+            fn (Folder $g) => (int) $g->client_id === (int) $folder->client_id
+                && ($folder->path === $g->path || str_starts_with((string) $folder->path, $g->path.'/')),
+        );
     }
 }

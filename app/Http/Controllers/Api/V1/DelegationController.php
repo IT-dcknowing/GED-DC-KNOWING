@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Http\Controllers\Api\V1\Controller;
+use App\Http\Controllers\Controller;
 use App\Models\Delegation;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -16,10 +16,11 @@ use Illuminate\Support\Facades\Log;
  */
 class DelegationController extends Controller
 {
-    public function __construct()
-    {
-        $this->middleware('auth:sanctum');
-    }
+    /*
+     * Correctif du 30/11/2026 (décision L4) : la classe héritait d'un contrôleur inexistant et
+     * appelait $this->middleware(), absent du contrôleur de base de Laravel 13. L'authentification
+     * est portée par le groupe de routes. Les routes de délégation sont désactivées (routes/api.php).
+     */
 
     /**
      * Créer une nouvelle délégation.

@@ -50,6 +50,7 @@ class DocumentTypeManagementTest extends TestCase
             ->postJson('/api/v1/document-types', [
                 'document_category_id' => $cat->id,
                 'code' => 'TST',
+                'target' => 'ex/pc/aut',
                 'name' => 'Facture',
             ])
             ->assertForbidden();
@@ -58,6 +59,7 @@ class DocumentTypeManagementTest extends TestCase
             ->postJson('/api/v1/document-types', [
                 'document_category_id' => $cat->id,
                 'code' => 'TST',
+                'target' => 'ex/pc/aut',
                 'name' => 'Facture',
             ])
             ->assertCreated();
@@ -105,6 +107,7 @@ class DocumentTypeManagementTest extends TestCase
             ->postJson('/api/v1/document-types', [
                 'document_category_id' => $cat->id,
                 'code' => 'TST',
+                'target' => 'ex/pc/aut',
                 'name' => 'Facture',
             ])
             ->assertCreated();
@@ -113,6 +116,7 @@ class DocumentTypeManagementTest extends TestCase
             ->postJson('/api/v1/document-types', [
                 'document_category_id' => $cat->id,
                 'code' => 'TST',
+                'target' => 'ex/pc/aut',
                 'name' => 'Autre facture',
             ])
             ->assertUnprocessable()

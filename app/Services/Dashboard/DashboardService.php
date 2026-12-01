@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\Client;
 use App\Models\Company;
 use App\Models\Department;
+use App\Models\Document;
 use App\Models\Exercise;
 use App\Models\User;
 use App\Services\Security\LoginLockoutService;
@@ -19,8 +20,8 @@ use Spatie\Permission\Models\Role;
  *   par département, activité récente (journal.view), alertes selon ses permissions.
  * - Compte de la plateforme : compagnies, comptes et groupes, sans aucun contenu documentaire.
  *
- * Les indicateurs documentaires (documents, validations, rejets) valent null tant que le module
- * Documents (lot 3.2) et les validations (lot 4) ne sont pas livrés : l'écran l'indique.
+ * Indicateurs documentaires : documents visibles ; en attente et rejetés dans le périmètre de
+ * validation (valideur) ou parmi ses propres dépôts (autres comptes).
  */
 class DashboardService
 {
@@ -48,12 +49,17 @@ class DashboardService
         $activeExercises = (clone $exercises)->where('statut', Exercise::STATUT_ACTIF)->count();
         $closedExercises = (clone $exercises)->where('statut', Exercise::STATUT_CLOTURE)->count();
         $activeClients = (clone $clients)->where('is_active', true)->count();
+        // Validations : périmètre de validation pour un valideur, ses propres dépôts sinon.
+        $validator = $user->checkPermissionTo(PermissionName::DocumentsValidate->value);
+        $workflow = $validator
+            ? Document::query()->validatableBy($user)
+            : Document::query()->visibleTo($user)->where('depositor_id', $user->id);
 
         $kpis = [
             $this->kpi('clients', 'Clients suivis', $activeClients, 'building', '/clients'),
-            $this->kpi('documents', 'Documents visibles', null, 'file-text', null, 'Avec le module Documents'),
-            $this->kpi('pending', 'En attente de validation', null, 'clock', null, 'Avec le circuit de validation'),
-            $this->kpi('rejected', 'Documents rejetés', null, 'circle-x', null, 'Avec le circuit de validation', 'red'),
+            $this->kpi('documents', 'Documents visibles', Document::query()->visibleTo($user)->count(), 'file-text', '/explorateur'),
+            $this->kpi('pending', 'En attente de validation', (clone $workflow)->whereIn('status', [Document::STATUS_PENDING, Document::STATUS_REVIEW])->count(), 'clock', '/validations', $validator ? null : 'Vos dépôts'),
+            $this->kpi('rejected', 'Documents rejetés', (clone $workflow)->where('status', Document::STATUS_REJECTED)->count(), 'circle-x', '/validations', $validator ? null : 'Vos dépôts', 'red'),
             $this->kpi('active_exercises', 'Exercices actifs', $activeExercises, 'layers', '/exercices', null, 'green'),
             $this->kpi('closed_exercises', 'Exercices à archiver', $closedExercises, 'archive', '/exercices'),
         ];

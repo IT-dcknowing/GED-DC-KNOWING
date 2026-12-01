@@ -35,19 +35,8 @@ class ClientPolicy
             return true;
         }
 
-        // Accès exceptionnel (lot 2.4).
-        if (AccessGrant::query()
-            ->where('user_id', $user->id)
-            ->where('grantable_type', Client::class)
-            ->where('grantable_id', $client->id)
-            ->exists()
-        ) {
-            return true;
-        }
-
-        return $this->seesDepartmentScope($user)
-            && $user->department_id !== null
-            && $client->departments()->whereKey($user->department_id)->exists();
+        // Lot 2.4 : département du compte et accès nominatifs, calculés par le scope visibleTo.
+        return Client::query()->visibleTo($user)->whereKey($client->id)->exists();
     }
 
     public function create(User $user): bool

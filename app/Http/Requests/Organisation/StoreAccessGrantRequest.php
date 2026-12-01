@@ -2,16 +2,13 @@
 
 namespace App\Http\Requests\Organisation;
 
-use App\Models\Client;
-use App\Models\Department;
-use App\Models\Folder;
+use App\Models\AccessGrant;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * Attribution d'un droit d'accès par périmètre (lot 2.4).
- *
- * Le périmètre est polymorphique : client, folder ou department.
+ * Attribution d'un accès nominatif (lot 2.4, décisions P1 à P5) : compte, périmètre (client,
+ * département ou dossier d'un client), mode et date de fin facultative.
  */
 class StoreAccessGrantRequest extends FormRequest
 {
@@ -26,10 +23,11 @@ class StoreAccessGrantRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'user_id' => ['required', 'integer', 'exists:users,id'],
-            'grantable_type' => ['required', 'string', Rule::in([Client::class, Folder::class, Department::class])],
-            'grantable_id' => ['required', 'integer'],
-            'permission' => ['required', 'string', 'max:100'],
+            'user_id' => ['required', 'integer'],
+            'type' => ['required', Rule::in(AccessGrant::TYPES)],
+            'target_id' => ['required', 'integer'],
+            'mode' => ['required', Rule::in([AccessGrant::MODE_READ, AccessGrant::MODE_DEPOSIT])],
+            'ends_on' => ['nullable', 'date', 'after_or_equal:today'],
         ];
     }
 
@@ -39,12 +37,12 @@ class StoreAccessGrantRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'user_id.required' => 'Sélectionnez un utilisateur.',
-            'user_id.exists' => 'Cet utilisateur n\'existe pas.',
-            'grantable_type.required' => 'Sélectionnez le type de périmètre.',
-            'grantable_type.in' => 'Le type de périmètre est invalide.',
-            'grantable_id.required' => 'Sélectionnez le périmètre.',
-            'permission.required' => 'Saisissez la permission à accorder.',
+            'user_id.required' => 'Sélectionnez un compte.',
+            'type.required' => 'Choisissez le type de périmètre.',
+            'type.in' => 'Le type de périmètre est invalide.',
+            'target_id.required' => 'Choisissez le client, le département ou le dossier.',
+            'mode.in' => 'Choisissez « Consultation » ou « Consultation et dépôt ».',
+            'ends_on.after_or_equal' => 'La date de fin ne peut pas être passée.',
         ];
     }
 }

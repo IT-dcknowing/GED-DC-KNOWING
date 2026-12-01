@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * Exemples : DECL (déclarations), FACT (factures), BIL (bilans), …
  * Un type appartient à une catégorie et peut être soumis à validation.
  */
-#[Fillable(['company_id', 'document_category_id', 'space', 'code', 'name', 'target', 'cabinet_only', 'position', 'requires_validation', 'file_extensions', 'description'])]
+#[Fillable(['company_id', 'document_category_id', 'space', 'code', 'name', 'target', 'cabinet_only', 'position', 'requires_validation', 'is_active', 'file_extensions', 'description'])]
 class DocumentType extends Model
 {
     use BelongsToCompany;
@@ -23,7 +23,7 @@ class DocumentType extends Model
      */
     protected function casts(): array
     {
-        return ['requires_validation' => 'boolean', 'cabinet_only' => 'boolean', 'position' => 'integer'];
+        return ['requires_validation' => 'boolean', 'is_active' => 'boolean', 'cabinet_only' => 'boolean', 'position' => 'integer'];
     }
 
     /**
@@ -39,7 +39,7 @@ class DocumentType extends Model
      */
     public function category(): BelongsTo
     {
-        return $this->belongsTo(DocumentCategory::class);
+        return $this->belongsTo(DocumentCategory::class, 'document_category_id');
     }
 
     /**

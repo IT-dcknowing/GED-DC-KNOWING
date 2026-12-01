@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Models\Document;
 use App\Services\Organisation\DocumentStorageService;
+use App\Services\Organisation\DocumentValidationService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -30,9 +31,22 @@ class DocumentResource extends JsonResource
             'amount' => $this->amount,
             'document_date' => $this->document_date?->toDateString(),
             'status' => $this->status,
+            'status_label' => Document::STATUS_LABELS[$this->status] ?? $this->status,
+            'validation' => $this->inWorkflow() ? [
+                'validator' => $this->validator?->name,
+                'submitted_at' => $this->submitted_at?->toIso8601String(),
+                'decided_at' => $this->decided_at?->toIso8601String(),
+                'reject_reason' => $this->reject_reason,
+                'own_deposit' => $user ? DocumentValidationService::isOwnDeposit($this->resource, $user) : false,
+            ] : null,
             'space' => $this->space,
             'folder_id' => $this->folder_id,
-            'client' => $this->client ? ['id' => $this->client->id, 'code' => $this->client->code, 'name' => $this->client->name] : null,
+            'client' => $this->client ? array_filter([
+                'id' => $this->client->id,
+                'code' => $this->client->code,
+                'name' => $this->client->name,
+                'departments' => $this->client->relationLoaded('departments') ? $this->client->departments->pluck('name')->all() : null,
+            ], fn ($v) => $v !== null) : null,
             'type' => $this->type ? ['id' => $this->type->id, 'code' => $this->type->code, 'name' => $this->type->name] : null,
             'depositor' => $this->depositor?->name,
             'deposited_at' => $this->created_at?->toIso8601String(),
@@ -50,9 +64,14 @@ class DocumentResource extends JsonResource
             'can' => [
                 'download' => $user ? $user->can('download', $this->resource) && ! $this->deleted_at : false,
                 'move' => $user ? $user->can('move', $this->resource) && ! $this->deleted_at : false,
+                'edit' => $user ? ! $this->deleted_at && ! $this->folder?->is_read_only && $user->can('updateMetadata', $this->resource) : false,
+                // Document validé : déplacement et corbeille demandent un motif (L3).
+                'reason_required' => $this->status === Document::STATUS_APPROVED,
                 'add_version' => $user ? $user->can('addVersion', $this->resource) && ! $this->deleted_at : false,
                 'delete' => $user ? $user->can('delete', $this->resource) && ! $this->deleted_at : false,
                 'restore' => $user ? $user->can('restore', $this->resource) && (bool) $this->deleted_at : false,
+                'submit' => $user ? ! $this->deleted_at && $user->can('submit', $this->resource) : false,
+                'validate' => $user ? ! $this->deleted_at && $user->can('validate', $this->resource) : false,
             ],
         ];
     }
