@@ -19,7 +19,13 @@ class AuditLog extends Model
     /** Horodatage à la milliseconde : l'ordre des événements reste précis dans une même seconde. */
     protected $dateFormat = 'Y-m-d H:i:s.v';
 
-    protected $guarded = ['id'];
+    /**
+     * Liste explicite (et non $guarded) : avec $guarded, Laravel relit la structure de la table
+     * dans information_schema à chaque écriture du journal (plusieurs centaines de ms sous MySQL).
+     *
+     * @var list<string>
+     */
+    protected $fillable = ['company_id', 'occurred_at', 'event', 'result', 'user_id', 'actor_id', 'email', 'ip', 'user_agent', 'details'];
 
     protected function casts(): array
     {

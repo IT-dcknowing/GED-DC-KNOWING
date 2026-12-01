@@ -39,8 +39,26 @@ class PermanentFolderController extends Controller
             ->paginate(25)
             ->withQueryString();
 
+        // Trois requêtes pour toute la page (dossiers 00_PERMANENT, rubriques visibles, documents),
+        // au lieu de trois par client (optimisation du 01/12/2026).
+        $page = $clients->getCollection();
+        $permanents = Folder::query()->whereIn('client_id', $page->pluck('id'))->where('model_key', DocumentTree::PERMANENT)->get()->keyBy('client_id');
+        $folders = $permanents->isEmpty() ? collect() : Folder::query()->visibleTo($user)->whereIn('client_id', $permanents->keys())
+            ->get(['id', 'parent_id', 'client_id', 'path', 'code', 'name'])
+            ->filter(function (Folder $folder) use ($permanents) {
+                $root = $permanents->get($folder->client_id);
+
+                return $root !== null && ($folder->path === $root->path || str_starts_with($folder->path, $root->path.'/'));
+            });
+        $documents = $folders->isEmpty() ? collect() : Document::query()->visibleTo($user)->whereIn('folder_id', $folders->pluck('id'))->get(['id', 'folder_id', 'updated_at']);
+
         return response()->json([
-            'data' => $clients->getCollection()->map(fn (Client $client) => $this->present($client, $user))->values(),
+            'data' => $page->map(fn (Client $client) => $this->present(
+                $client,
+                $permanents->get($client->id),
+                $folders->where('client_id', $client->id),
+                $documents,
+            ))->values(),
             'meta' => [
                 'current_page' => $clients->currentPage(),
                 'last_page' => $clients->lastPage(),
@@ -55,16 +73,18 @@ class PermanentFolderController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function present(Client $client, User $user): array
+    /**
+     * @param  \Illuminate\Support\Collection<int, Folder>  $folders  dossiers visibles de 00_PERMANENT du client
+     * @param  \Illuminate\Support\Collection<int, Document>  $allDocuments  documents visibles de la page
+     */
+    private function present(Client $client, ?Folder $permanent, $folders, $allDocuments): array
     {
-        $permanent = Folder::query()->where('client_id', $client->id)->where('model_key', DocumentTree::PERMANENT)->first();
         $rubrics = [];
         $total = 0;
         $last = null;
 
         if ($permanent !== null) {
-            $folders = Folder::query()->visibleTo($user)->where('client_id', $client->id)->withinPath($permanent->path)->get(['id', 'parent_id', 'path', 'code', 'name']);
-            $documents = Document::query()->visibleTo($user)->whereIn('folder_id', $folders->pluck('id'))->get(['id', 'folder_id', 'updated_at']);
+            $documents = $allDocuments->whereIn('folder_id', $folders->pluck('id'));
             $pathOf = $folders->pluck('path', 'id');
             $total = $documents->count();
             $last = $documents->max('updated_at');

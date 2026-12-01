@@ -67,7 +67,7 @@ class DocumentResource extends JsonResource
             // Étape 3 (T4) : valeurs détectées dans le texte, différentes de la fiche, à accepter ou non.
             'suggestions' => $version ? $this->suggestions($version->suggested_fields ?? []) : null,
             'deleted_at' => $this->deleted_at?->toIso8601String(),
-            'deleted_by' => $this->deleted_at ? \App\Models\User::query()->find($this->deleted_by)?->name : null,
+            'deleted_by' => $this->deleted_at ? $this->deleter?->name : null,
             'can' => [
                 'download' => $user ? $user->can('download', $this->resource) && ! $this->deleted_at : false,
                 'move' => $user ? $user->can('move', $this->resource) && ! $this->deleted_at : false,

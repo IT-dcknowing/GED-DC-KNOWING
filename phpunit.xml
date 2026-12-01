@@ -19,6 +19,10 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing"/>
+        <!-- Les tests ignorent toujours la configuration mise en cache (php artisan config:cache) :
+             sinon ils liraient la base MySQL locale et la videraient. -->
+        <env name="APP_CONFIG_CACHE" value="bootstrap/cache/config.tests-sans-cache.php"/>
+        <env name="APP_ROUTES_CACHE" value="bootstrap/cache/routes.tests-sans-cache.php"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>

@@ -7,6 +7,7 @@ use App\Models\Document;
 use App\Models\Folder;
 use App\Models\User;
 use App\Services\Organisation\DocumentValidationService;
+use App\Support\AccessCache;
 
 /**
  * Accès aux documents (lot 3.2) : un document suit les droits de son dossier.
@@ -20,8 +21,10 @@ class DocumentPolicy
 {
     public function view(User $user, Document $document): bool
     {
+        // Dossiers accessibles calculés une fois par requête (AccessCache) : une liste de documents
+        // ne relance plus la même requête pour chaque document et chaque action.
         return ! $user->isPlatformAccount()
-            && Folder::query()->accessibleTo($user)->whereKey($document->folder_id)->exists();
+            && isset(AccessCache::accessibleFolderIds($user)[(int) $document->folder_id]);
     }
 
     public function download(User $user, Document $document): bool
@@ -93,7 +96,25 @@ class DocumentPolicy
     {
         return in_array($document->status, [Document::STATUS_PENDING, Document::STATUS_REVIEW], true)
             && ! DocumentValidationService::isOwnDeposit($document, $user)
-            && Document::query()->validatableBy($user)->whereKey($document->id)->exists();
+            && $this->inValidationScope($user, $document);
+    }
+
+    /**
+     * Même règle que Document::scopeValidatableBy, évaluée en mémoire (aucune requête par document).
+     */
+    private function inValidationScope(User $user, Document $document): bool
+    {
+        if ($user->isPlatformAccount() || ! $user->checkPermissionTo(PermissionName::DocumentsValidate->value) || ! $this->view($user, $document)) {
+            return false;
+        }
+
+        if ($user->hasCompanyWideScope()) {
+            return true;
+        }
+
+        return $user->hasDepartmentScope() && $user->department_id !== null
+            && $document->space === 'client'
+            && isset(AccessCache::departmentClientIds($user)[(int) $document->client_id]);
     }
 
     /**

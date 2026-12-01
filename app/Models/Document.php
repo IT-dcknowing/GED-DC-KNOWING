@@ -136,6 +136,16 @@ class Document extends Model
     }
 
     /**
+     * Auteur de la mise à la corbeille.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function deleter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'deleted_by');
+    }
+
+    /**
      * @return BelongsTo<DocumentVersion, $this>
      */
     public function currentVersion(): BelongsTo

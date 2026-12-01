@@ -25,6 +25,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // Authentification Sanctum par cookie de session pour la SPA servie sur le même domaine.
         $middleware->statefulApi();
 
+        // Une seule transaction (une seule synchronisation disque) par requête d'écriture.
+        $middleware->appendToGroup('api', \App\Http\Middleware\SingleTransactionWrites::class);
+
         $middleware->alias([
             'account.active' => EnsureAccountIsActive::class,
             'password.changed' => EnsurePasswordIsChanged::class,

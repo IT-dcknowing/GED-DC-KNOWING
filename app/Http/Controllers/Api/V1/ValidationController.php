@@ -42,7 +42,7 @@ class ValidationController extends Controller
         $tab = $data['tab'] ?? $tabs[0];
 
         $documents = $this->tabQuery($user, $validator, $tab)
-            ->with(['client.departments', 'type', 'depositor', 'validator', 'currentVersion'])
+            ->with(['client.departments', 'type', 'depositor', 'validator', 'folder', 'currentVersion'])
             ->orderByDesc('submitted_at')
             ->orderByDesc('created_at')
             ->paginate(25)

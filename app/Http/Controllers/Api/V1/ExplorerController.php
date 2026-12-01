@@ -132,7 +132,7 @@ class ExplorerController extends Controller
             'q' => ['nullable', 'string', 'max:100'],
         ]);
 
-        $query = Document::query()->visibleTo($user)->with(['client', 'type', 'depositor', 'currentVersion']);
+        $query = Document::query()->visibleTo($user)->with(['client', 'type', 'depositor', 'validator', 'folder', 'currentVersion']);
 
         if (! empty($data['folder_id'])) {
             Gate::authorize('view', Folder::query()->findOrFail($data['folder_id']));
@@ -174,7 +174,7 @@ class ExplorerController extends Controller
             ->visibleTo($user)
             ->where('space', $data['space'])
             ->when($data['space'] === 'client', fn ($q) => $q->where('client_id', $data['client_id']))
-            ->with(['client', 'type', 'depositor', 'currentVersion'])
+            ->with(['client', 'type', 'depositor', 'validator', 'folder', 'deleter', 'currentVersion'])
             ->orderByDesc('deleted_at')
             ->limit(500)
             ->get();

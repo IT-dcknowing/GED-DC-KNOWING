@@ -36,6 +36,17 @@ class AppServiceProvider extends ServiceProvider
 
         $this->configureRateLimiting();
 
+        // Sessions en base sans réécriture à chaque requête (App\Session\LazyDatabaseSessionHandler).
+        \Illuminate\Support\Facades\Session::extend('database', fn ($app) => new \App\Session\LazyDatabaseSessionHandler(
+            $app['db']->connection(config('session.connection')),
+            (string) config('session.table', 'sessions'),
+            (int) config('session.lifetime'),
+            $app,
+        ));
+
+        // Droits mémorisés pendant une requête (App\Support\AccessCache) : oubliés à sa fin.
+        $this->app->terminating(fn () => \App\Support\AccessCache::forget());
+
         // Étape A : un compte de compagnie n'atteint jamais le compte d'une autre compagnie
         // (réponse 404, comme si le compte n'existait pas). Le Super Administrateur atteint tous les comptes.
         Route::bind('user', function (string $value) {
