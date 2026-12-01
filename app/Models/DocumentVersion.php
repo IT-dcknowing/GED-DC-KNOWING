@@ -18,6 +18,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'document_id', 'company_id', 'version_number', 'stored_name', 'original_name', 'mime_type', 'extension',
     'size_bytes', 'sha256', 'content_hmac', 'storage_path', 'encryption', 'key_id', 'wrapped_key',
     'scan_status', 'note', 'uploader_id', 'created_at',
+    'text_status', 'extracted_text', 'suggested_fields', 'preview_status', 'preview_storage_path',
+    'preview_key_id', 'preview_wrapped_key', 'preview_size_bytes', 'processed_at',
 ])]
 class DocumentVersion extends Model
 {
@@ -28,7 +30,10 @@ class DocumentVersion extends Model
      */
     protected function casts(): array
     {
-        return ['version_number' => 'integer', 'size_bytes' => 'integer', 'company_id' => 'integer', 'created_at' => 'datetime'];
+        return [
+            'version_number' => 'integer', 'size_bytes' => 'integer', 'company_id' => 'integer', 'created_at' => 'datetime',
+            'suggested_fields' => 'array', 'preview_size_bytes' => 'integer', 'processed_at' => 'datetime',
+        ];
     }
 
     /**
@@ -36,7 +41,7 @@ class DocumentVersion extends Model
      *
      * @var list<string>
      */
-    protected $hidden = ['wrapped_key', 'storage_path'];
+    protected $hidden = ['wrapped_key', 'storage_path', 'extracted_text', 'preview_storage_path', 'preview_wrapped_key'];
 
     public function isEncrypted(): bool
     {

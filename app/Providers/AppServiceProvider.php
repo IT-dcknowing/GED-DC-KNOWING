@@ -21,6 +21,8 @@ class AppServiceProvider extends ServiceProvider
     {
         // Chiffrement des documents : fournisseur de clés interchangeable (config/documents.php).
         $this->app->bind(KeyProvider::class, fn ($app) => $app->make(config('documents.key_provider')));
+        // Antivirus (étape 3, décision T1) : ClamAV par le démon clamd, remplaçable dans les tests.
+        $this->app->bind(\App\Services\Documents\Processing\VirusScanner::class, \App\Services\Documents\Processing\ClamAvScanner::class);
     }
 
     /**

@@ -117,6 +117,29 @@ class NotificationService
     }
 
     /**
+     * Virus détecté lors d'une analyse différée (décision T1) : Responsables GED et Administrateurs
+     * de compagnie (settings.documentary), sans interrupteur.
+     */
+    public function virusDetected(Document $document, string $signature): void
+    {
+        $this->safely(function () use ($document, $signature) {
+            $recipients = $this->companyUsers((int) $document->company_id)->permission(PermissionName::SettingsDocumentary->value)->get();
+
+            foreach ($recipients as $user) {
+                UserNotification::create([
+                    'company_id' => $document->company_id,
+                    'user_id' => $user->id,
+                    'kind' => 'document.virus',
+                    'icon' => 'shield-alert',
+                    'text' => 'Virus détecté (« '.$signature.' ») dans « '.$document->stored_name.' » : le fichier est bloqué.',
+                    'link' => '/journal',
+                    'created_at' => now(),
+                ]);
+            }
+        });
+    }
+
+    /**
      * Notification directe (synthèse hebdomadaire), sans auteur.
      */
     public function digest(User $user, string $text): void

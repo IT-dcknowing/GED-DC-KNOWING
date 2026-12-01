@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Client;
 use App\Models\Document;
 use App\Models\Folder;
+use App\Services\Documents\Processing\TextIndex;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -28,9 +29,14 @@ class SearchController extends Controller
             return response()->json(['documents' => [], 'clients' => [], 'folders' => [], 'q' => $q]);
         }
 
+        // Étape 3 (T3) : documents dont le CONTENU contient tous les mots (index de mots chiffrés).
+        $content = app(TextIndex::class)->matchingIds($q, (int) $user->company_id);
+        $contentIds = $content ? (clone $content)->limit(500)->pluck('document_id')->map(fn ($id) => (int) $id)->flip() : collect();
+
         $documents = Document::query()->visibleTo($user)
             ->where(fn ($w) => $w->where('stored_name', 'like', $like)->orWhere('label', 'like', $like)->orWhere('tiers', 'like', $like)
-                ->orWhereHas('type', fn ($t) => $t->where('name', 'like', $like)->orWhere('code', 'like', $like)))
+                ->orWhereHas('type', fn ($t) => $t->where('name', 'like', $like)->orWhere('code', 'like', $like))
+                ->when($content, fn ($w) => $w->orWhereIn('id', $content)))
             ->with(['client:id,code,name', 'folder:id,name,path,client_id'])
             ->orderByDesc('updated_at')->limit(5)->get();
 
@@ -53,6 +59,7 @@ class SearchController extends Controller
                 'client' => $d->client ? ['id' => $d->client->id, 'code' => $d->client->code, 'name' => $d->client->name] : null,
                 'folder_id' => $d->folder_id,
                 'folder_path' => $d->folder?->path,
+                'in_content' => $contentIds->has($d->id),
             ]),
             'clients' => $clients->map(fn (Client $c) => ['id' => $c->id, 'code' => $c->code, 'name' => $c->name, 'is_active' => (bool) $c->is_active]),
             'folders' => $folders->map(fn (Folder $f) => [

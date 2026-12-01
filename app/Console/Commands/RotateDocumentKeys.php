@@ -24,9 +24,12 @@ class RotateDocumentKeys extends Command
     public function handle(DocumentCipher $cipher, KeyProvider $keys, AuditLogger $audit): int
     {
         $active = $keys->activeKeyId();
-        $query = DocumentVersion::query()
-            ->where('encryption', DocumentCipher::FORMAT)
-            ->where(fn ($q) => $q->where('key_id', '!=', $active)->orWhereNull('key_id'));
+        // Fichier, aperçu PDF d'un fichier Office et texte extrait (étape 3) : tout ce qui dépend
+        // encore d'une ancienne clé maîtresse.
+        $query = DocumentVersion::query()->where(fn ($q) => $q
+            ->where(fn ($f) => $f->where('encryption', DocumentCipher::FORMAT)->where(fn ($k) => $k->where('key_id', '!=', $active)->orWhereNull('key_id')))
+            ->orWhere(fn ($p) => $p->whereNotNull('preview_key_id')->where('preview_key_id', '!=', $active))
+            ->orWhere(fn ($t) => $t->whereNotNull('extracted_text')->where('extracted_text', 'not like', 't1:'.$active.':%')));
 
         $total = (clone $query)->count();
         $this->components->info("Clé active : {$active}. Versions à ré-emballer : {$total}.");
@@ -41,8 +44,24 @@ class RotateDocumentKeys extends Command
         $query->with('document:id,company_id')->orderBy('id')->each(function (DocumentVersion $version) use ($cipher, &$done, &$failed) {
             try {
                 $companyId = (int) ($version->company_id ?? $version->document?->company_id);
-                $new = $cipher->rewrap((string) $version->wrapped_key, (string) $version->key_id, $companyId);
-                $version->forceFill($new)->save();
+                $active = $cipher->activeKeyId();
+                $changes = [];
+
+                if ($version->isEncrypted() && $version->key_id !== $active) {
+                    $changes += $cipher->rewrap((string) $version->wrapped_key, (string) $version->key_id, $companyId);
+                }
+
+                if ($version->preview_key_id !== null && $version->preview_key_id !== $active) {
+                    $preview = $cipher->rewrap((string) $version->preview_wrapped_key, (string) $version->preview_key_id, $companyId);
+                    $changes += ['preview_key_id' => $preview['key_id'], 'preview_wrapped_key' => $preview['wrapped_key']];
+                }
+
+                if ($version->extracted_text !== null && DocumentCipher::textKeyId($version->extracted_text) !== $active) {
+                    $context = 'version:'.$version->id;
+                    $changes['extracted_text'] = $cipher->encryptString($cipher->decryptString($version->extracted_text, $companyId, $context), $companyId, $context);
+                }
+
+                $version->forceFill($changes)->save();
                 $done++;
             } catch (Throwable $e) {
                 $failed++;

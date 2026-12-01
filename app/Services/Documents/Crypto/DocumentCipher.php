@@ -217,6 +217,11 @@ class DocumentCipher
         }
     }
 
+    public function activeKeyId(): string
+    {
+        return $this->keys->activeKeyId();
+    }
+
     /**
      * Ré-emballe une clé de fichier avec la clé maîtresse active (rotation, sans réécrire le fichier).
      *
@@ -238,6 +243,76 @@ class DocumentCipher
     public function contentHmac(string $path, int $companyId): string
     {
         return (string) hash_hmac_file('sha256', $path, $this->indexKey($companyId));
+    }
+
+    /**
+     * Chiffre un texte court (texte extrait par l'OCR, étape 3, décision T3) avec la clé de la
+     * compagnie et la clé maîtresse active. Format : « t1:{key_id}:{base64(nonce|chiffré|étiquette)} ».
+     * $context (ex. « version:12 ») est authentifié : un texte recopié ailleurs est refusé.
+     */
+    public function encryptString(string $plain, int $companyId, string $context): string
+    {
+        $keyId = $this->keys->activeKeyId();
+        $nonce = random_bytes(12);
+        $tag = '';
+        $cipher = openssl_encrypt($plain, self::CIPHER, $this->companyKey($keyId, $companyId), OPENSSL_RAW_DATA, $nonce, $tag,
+            $this->textAad($keyId, $companyId, $context), self::TAG_LENGTH);
+
+        if ($cipher === false) {
+            throw new RuntimeException('Chiffrement : échec du chiffrement du texte.');
+        }
+
+        return 't1:'.$keyId.':'.base64_encode($nonce.$cipher.$tag);
+    }
+
+    /**
+     * @throws DocumentIntegrityException
+     */
+    public function decryptString(string $sealed, int $companyId, string $context): string
+    {
+        $parts = explode(':', $sealed, 3);
+        $raw = count($parts) === 3 && $parts[0] === 't1' ? base64_decode($parts[2], true) : false;
+
+        if ($raw === false || strlen($raw) < 12 + self::TAG_LENGTH) {
+            throw new DocumentIntegrityException('Texte chiffré invalide.');
+        }
+
+        try {
+            $key = $this->companyKey($parts[1], $companyId);
+        } catch (RuntimeException $e) {
+            throw new DocumentIntegrityException($e->getMessage(), previous: $e);
+        }
+
+        $plain = openssl_decrypt(substr($raw, 12, -self::TAG_LENGTH), self::CIPHER, $key, OPENSSL_RAW_DATA, substr($raw, 0, 12),
+            substr($raw, -self::TAG_LENGTH), $this->textAad($parts[1], $companyId, $context));
+
+        if ($plain === false) {
+            throw new DocumentIntegrityException('Texte chiffré altéré ou clé incorrecte.');
+        }
+
+        return $plain;
+    }
+
+    /** Identifiant de la clé maîtresse d'un texte chiffré (rotation). */
+    public static function textKeyId(string $sealed): ?string
+    {
+        $parts = explode(':', $sealed, 3);
+
+        return count($parts) === 3 ? $parts[1] : null;
+    }
+
+    private function textAad(string $keyId, int $companyId, string $context): string
+    {
+        return 'ged-text|v1|company:'.$companyId.'|key:'.$keyId.'|'.$context;
+    }
+
+    /**
+     * Empreinte d'un mot pour l'index de recherche (décision T3) : HMAC avec la clé d'index de la
+     * compagnie ; le mot lui-même n'est jamais stocké.
+     */
+    public function wordToken(string $word, int $companyId): string
+    {
+        return hash_hmac('sha256', 'word|'.$word, $this->indexKey($companyId));
     }
 
     /**

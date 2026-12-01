@@ -57,8 +57,15 @@ class DocumentResource extends JsonResource
                 'size_bytes' => $version->size_bytes,
                 'original_name' => $version->original_name,
                 'scan_status' => $version->scan_status,
-                'previewable' => DocumentStorageService::previewable($version->mime_type),
+                // Étape 3 (T2) : un fichier Office converti en PDF s'affiche dans la visionneuse ;
+                // un fichier infecté jamais.
+                'previewable' => $version->scan_status !== 'infecte'
+                    && (DocumentStorageService::previewable($version->mime_type) || $version->preview_status === 'disponible'),
+                'preview_converted' => ! DocumentStorageService::previewable($version->mime_type) && $version->preview_status === 'disponible',
+                'text_status' => $version->text_status,
             ] : null,
+            // Étape 3 (T4) : valeurs détectées dans le texte, différentes de la fiche, à accepter ou non.
+            'suggestions' => $version ? $this->suggestions($version->suggested_fields ?? []) : null,
             'deleted_at' => $this->deleted_at?->toIso8601String(),
             'deleted_by' => $this->deleted_at ? \App\Models\User::query()->find($this->deleted_by)?->name : null,
             'can' => [
@@ -74,5 +81,27 @@ class DocumentResource extends JsonResource
                 'validate' => $user ? ! $this->deleted_at && $user->can('validate', $this->resource) : false,
             ],
         ];
+    }
+
+    /**
+     * Valeurs proposées qui diffèrent de la fiche (une valeur déjà identique n'est pas reproposée).
+     *
+     * @param  array<string, mixed>  $fields
+     * @return array{document_date?: string, tiers?: string, amount?: int}|null
+     */
+    private function suggestions(array $fields): ?array
+    {
+        $current = [
+            'document_date' => $this->document_date?->toDateString(),
+            'tiers' => $this->tiers,
+            'amount' => $this->amount,
+        ];
+        $different = array_filter(
+            array_intersect_key($fields, $current),
+            fn ($value, $key) => $value !== null && (string) $value !== (string) ($current[$key] ?? ''),
+            ARRAY_FILTER_USE_BOTH,
+        );
+
+        return $different ?: null;
     }
 }

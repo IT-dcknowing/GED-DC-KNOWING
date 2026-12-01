@@ -47,6 +47,8 @@ enum AuditEvent: string
     case DocumentVersionRestored = 'document.version_restored';
     case DocumentsBulkAction = 'document.bulk_action';
     case DocumentsZipDownloaded = 'document.zip_downloaded';
+    case DocumentVirusDetected = 'document.virus_detected';
+    case DocumentSuggestionsApplied = 'document.suggestions_applied';
     case DocumentMoved = 'document.moved';
     case DocumentViewed = 'document.viewed';
     case DocumentDownloaded = 'document.downloaded';
@@ -120,6 +122,8 @@ enum AuditEvent: string
             self::DocumentVersionRestored => 'Restauration d\'une ancienne version',
             self::DocumentsBulkAction => 'Action groupée sur des documents',
             self::DocumentsZipDownloaded => 'Téléchargement groupé (ZIP)',
+            self::DocumentVirusDetected => 'Virus détecté dans un fichier',
+            self::DocumentSuggestionsApplied => 'Valeurs détectées appliquées',
             self::DocumentMoved => 'Déplacement de document',
             self::DocumentViewed => 'Consultation de document',
             self::DocumentDownloaded => 'Téléchargement de document',

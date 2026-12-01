@@ -9,6 +9,7 @@ use App\Models\Document;
 use App\Models\DocumentVersion;
 use App\Models\Folder;
 use App\Services\Documents\Crypto\DocumentIntegrityException;
+use App\Services\Documents\Processing\ScanResult;
 use App\Services\Organisation\DocumentService;
 use App\Services\Organisation\DocumentStorageService;
 use Illuminate\Http\JsonResponse;
@@ -84,8 +85,16 @@ class DocumentController extends Controller
         Gate::authorize('view', $document);
         $version = $document->currentVersion;
 
-        if ($version === null || ! DocumentStorageService::previewable($version->mime_type) || ! $this->storage->exists($version->storage_path)) {
+        // Fichier Office : aperçu PDF produit par LibreOffice (étape 3, décision T2), s'il existe.
+        $converted = $version !== null && ! DocumentStorageService::previewable($version->mime_type) && $version->preview_status === 'disponible';
+
+        if ($version === null || (! DocumentStorageService::previewable($version->mime_type) && ! $converted) || ! $this->storage->exists($version->storage_path)) {
             return response()->json(['message' => 'Aperçu indisponible pour ce format : téléchargez le document.', 'code' => 'PREVIEW_UNAVAILABLE'], 422);
+        }
+
+        if ($converted) {
+            return $this->streamVersion($request, $document, $version->setRelation('document', $document), HeaderUtils::DISPOSITION_INLINE,
+                pathinfo($document->stored_name, PATHINFO_FILENAME).'.pdf', false, [], true);
         }
 
         $headers = [];
@@ -118,10 +127,22 @@ class DocumentController extends Controller
      *
      * @param  array<string, string>  $extraHeaders
      */
-    private function streamVersion(Request $request, Document $document, DocumentVersion $version, string $disposition, string $fileName, bool $download, array $extraHeaders = []): StreamedResponse|JsonResponse
+    private function streamVersion(Request $request, Document $document, DocumentVersion $version, string $disposition, string $fileName, bool $download, array $extraHeaders = [], bool $converted = false): StreamedResponse|JsonResponse
     {
+        // Fichier infecté (antivirus, décision T1) : jamais restitué.
+        if ($version->scan_status === ScanResult::INFECTED) {
+            return response()->json([
+                'message' => 'Ce fichier contient un virus : il est bloqué et ne peut être ni affiché ni téléchargé.',
+                'code' => 'FILE_INFECTED',
+            ], 409);
+        }
+
+        $chunks = fn (?int $max = null) => $converted ? $this->storage->previewChunks($version, $max) : $this->storage->chunks($version, $max);
+
         try {
-            $this->storage->assertReadable($version);
+            foreach ($chunks(1) as $ignored) {
+                // Contrôle préalable : en-tête et premier bloc authentifiés avant d'envoyer la réponse.
+            }
         } catch (DocumentIntegrityException $e) {
             $this->documents->logIntegrityFailure($document, $version, $request->user(), $e->getMessage());
 
@@ -134,19 +155,19 @@ class DocumentController extends Controller
         $this->documents->logAccess($document, $request->user(), $download, $download && $version->id !== $document->current_version_id ? $version : null);
 
         $headers = $extraHeaders + [
-            'Content-Type' => $version->mime_type,
-            'Content-Length' => (string) $version->size_bytes,
+            'Content-Type' => $converted ? 'application/pdf' : $version->mime_type,
+            'Content-Length' => (string) ($converted ? $version->preview_size_bytes : $version->size_bytes),
             'Content-Disposition' => HeaderUtils::makeDisposition($disposition, $fileName, Str::ascii($fileName) ?: 'document'),
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'private, no-store',
         ];
 
-        return response()->stream(function () use ($document, $version, $request) {
+        return response()->stream(function () use ($document, $version, $request, $chunks) {
             try {
-                $this->storage->stream($version, function (string $chunk) {
+                foreach ($chunks() as $chunk) {
                     echo $chunk;
                     flush();
-                });
+                }
             } catch (DocumentIntegrityException $e) {
                 $this->documents->logIntegrityFailure($document, $version, $request->user(), $e->getMessage());
             }
@@ -166,8 +187,17 @@ class DocumentController extends Controller
             'label' => ['sometimes', 'required', 'string', 'min:2', 'max:160'],
             'amount' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:999999999999'],
         ], ['label.required' => 'Le libellé est obligatoire.']);
+        $fromSuggestions = $request->boolean('from_suggestions');
 
         $document = $this->documents->updateMetadata($document, $data, $request->user());
+
+        // Étape 3 (T4) : valeurs détectées acceptées par l'utilisateur, tracées en plus du journal habituel.
+        if ($fromSuggestions) {
+            app(\App\Services\Security\AuditLogger::class)->log(\App\Enums\AuditEvent::DocumentSuggestionsApplied, true, details: [
+                'document' => $document->auditReference(),
+                'fields' => array_keys($data),
+            ], actor: $request->user());
+        }
 
         return new DocumentResource($document->load(['client', 'type', 'depositor', 'validator', 'currentVersion']));
     }

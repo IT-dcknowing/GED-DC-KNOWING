@@ -11,7 +11,10 @@ use App\Models\DocumentType;
 use App\Models\DocumentVersion;
 use App\Models\Folder;
 use App\Models\User;
+use App\Jobs\ProcessDocumentVersion;
 use App\Services\Documents\Crypto\DocumentCipher;
+use App\Services\Documents\Processing\ScanResult;
+use App\Services\Documents\Processing\VirusScanner;
 use App\Services\Security\AuditLogger;
 use App\Support\DocumentTree;
 use Illuminate\Http\UploadedFile;
@@ -38,6 +41,7 @@ class DocumentService
         private readonly NotificationService $notifications,
         private readonly DocumentCipher $cipher,
         private readonly StorageQuotaService $quota,
+        private readonly VirusScanner $scanner,
     ) {}
 
     /**
@@ -107,9 +111,16 @@ class DocumentService
         $maxBytes = $this->settings->maxBytes((int) $folder->company_id);
 
         // Tous les fichiers sont contrôlés avant d'en enregistrer un seul.
+        $scans = [];
+
         foreach ($files as $file) {
             $this->storage->check($file, $maxBytes);
             $this->ensureNotDuplicate($folder, (string) $file->getRealPath());
+        }
+
+        // Antivirus au dépôt, en flux (décision T1) : un fichier infecté bloque tout le dépôt.
+        foreach ($files as $file) {
+            $scans[spl_object_id($file)] = $this->scanUpload($file, $folder, $actor, 'files');
         }
 
         // Quota de stockage de la compagnie (décision B4) : le lot entier doit tenir.
@@ -122,6 +133,7 @@ class DocumentService
                 ? (string) $data['label']
                 : pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
             $stored = $this->storage->store($file, (int) $folder->company_id);
+            $stored['scan_status'] = $scans[spl_object_id($file)] ?? ScanResult::NOT_SCANNED;
 
             try {
                 $documents[] = DB::transaction(function () use ($folder, $type, $data, $label, $stored, $owner, $actor) {
@@ -157,6 +169,8 @@ class DocumentService
                     ]);
 
                     $document->forceFill(['current_version_id' => $version->id])->save();
+                    // Étape 3 : antivirus différé, texte, index, aperçu Office (après validation de la transaction).
+                    ProcessDocumentVersion::dispatch($version->id);
 
                     if ($status === Document::STATUS_PENDING) {
                         DocumentDecision::create([
@@ -233,7 +247,9 @@ class DocumentService
         }
 
         $usedBefore = $this->quota->ensureRoom((int) $document->company_id, (int) $file->getSize(), 'file');
+        $scan = $this->scanUpload($file, $folder, $actor, 'file');
         $stored = $this->storage->store($file, (int) $document->company_id);
+        $stored['scan_status'] = $scan;
 
         $document = $this->recordVersion($document, $folder, $stored, mb_substr(trim($note), 0, 500), $actor, AuditEvent::DocumentVersionAdded);
         $this->quota->afterGrowth((int) $document->company_id, $usedBefore, $actor);
@@ -269,8 +285,13 @@ class DocumentService
             throw ValidationException::withMessages(['version' => 'Le contenu de cette version est identique à la version courante.']);
         }
 
+        if ($version->scan_status === ScanResult::INFECTED) {
+            throw ValidationException::withMessages(['version' => 'Cette version contient un virus : elle ne peut pas être restaurée.']);
+        }
+
         $usedBefore = $this->quota->ensureRoom((int) $document->company_id, (int) $version->size_bytes, 'version');
         $stored = $this->storage->storeCopy($version->setRelation('document', $document), (int) $document->company_id);
+        $stored['scan_status'] = $version->scan_status;
 
         $note = 'Restauration de la version '.$version->version_number.(filled($comment) ? ' : '.trim((string) $comment) : '');
         $document = $this->recordVersion($document, $folder, $stored, mb_substr($note, 0, 500), $actor, AuditEvent::DocumentVersionRestored, $version->version_number);
@@ -314,6 +335,7 @@ class DocumentService
                     'versions_count' => $number,
                     'stored_name' => $name,
                 ])->save();
+                ProcessDocumentVersion::dispatch($version->id);
 
                 // Document du circuit (rejeté, validé...) : la nouvelle version repasse En attente.
                 $this->validation->resubmitAfterNewVersion($locked, $actor);
@@ -562,6 +584,48 @@ class DocumentService
 
         if ($exists) {
             throw ValidationException::withMessages(['files' => 'Ce fichier a déjà été déposé dans ce dossier.']);
+        }
+    }
+
+    /**
+     * Antivirus au dépôt (décision T1) : le fichier reçu est lu en flux et transmis à ClamAV, sans
+     * copie. Infecté : refus et journal. Antivirus indisponible : « non analysé », réanalysé plus tard.
+     */
+    private function scanUpload(UploadedFile $file, Folder $folder, User $actor, string $field): string
+    {
+        $result = $this->scanner->scan($this->uploadChunks((string) $file->getRealPath()));
+
+        if ($result->isInfected()) {
+            $this->audit->log(AuditEvent::DocumentVirusDetected, false, details: [
+                'file' => mb_substr($file->getClientOriginalName(), 0, 120),
+                'folder' => $folder->auditReference(),
+                'signature' => $result->signature,
+                'moment' => 'dépôt',
+            ], actor: $actor);
+
+            throw ValidationException::withMessages([$field => 'Fichier refusé : un virus a été détecté ('.$result->signature.').']);
+        }
+
+        return $result->status;
+    }
+
+    /**
+     * @return \Generator<int, string>
+     */
+    private function uploadChunks(string $path): \Generator
+    {
+        $handle = fopen($path, 'rb');
+
+        if ($handle === false) {
+            return;
+        }
+
+        try {
+            while (! feof($handle) && ($chunk = fread($handle, 1048576)) !== false && $chunk !== '') {
+                yield $chunk;
+            }
+        } finally {
+            fclose($handle);
         }
     }
 

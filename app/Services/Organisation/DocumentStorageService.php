@@ -211,6 +211,55 @@ class DocumentStorageService
         ];
     }
 
+    /**
+     * Aperçu PDF d'un fichier Office (étape 3, décision T2), chiffré comme un fichier : nouvelle clé
+     * de fichier, données associées liées à la compagnie et au chemin de l'aperçu.
+     *
+     * @return array{path: string, key_id: string, wrapped_key: string, size: int}
+     */
+    public function storePreview(string $pdf, int $companyId): array
+    {
+        $path = 'documents/'.$companyId.'/'.Str::uuid()->toString().'.apercu.gedenc';
+        $disk = Storage::disk(self::DISK);
+        $disk->makeDirectory('documents/'.$companyId);
+
+        try {
+            $keys = $this->cipher->encryptChunks([$pdf], $disk->path($path), $companyId, $path);
+        } catch (\Throwable $e) {
+            $disk->delete($path);
+
+            throw $e;
+        }
+
+        return ['path' => $path, 'key_id' => $keys['key_id'], 'wrapped_key' => $keys['wrapped_key'], 'size' => strlen($pdf)];
+    }
+
+    /**
+     * Aperçu PDF déchiffré, bloc par bloc.
+     *
+     * @return \Generator<int, string>
+     *
+     * @throws DocumentIntegrityException
+     */
+    public function previewChunks(DocumentVersion $version, ?int $maxBlocks = null): \Generator
+    {
+        $companyId = (int) ($version->company_id ?? $version->document?->company_id);
+
+        yield from $this->cipher->decryptChunks(
+            Storage::disk(self::DISK)->path((string) $version->preview_storage_path),
+            (string) $version->preview_key_id,
+            (string) $version->preview_wrapped_key,
+            $companyId,
+            (string) $version->preview_storage_path,
+            $maxBlocks,
+        );
+    }
+
+    public function delete(string $storagePath): void
+    {
+        Storage::disk(self::DISK)->delete($storagePath);
+    }
+
     /** Chemin sur le disque (commandes de migration et de vérification uniquement). */
     public function absolutePath(string $storagePath): string
     {

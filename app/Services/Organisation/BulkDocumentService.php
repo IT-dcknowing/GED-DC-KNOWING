@@ -100,6 +100,8 @@ class BulkDocumentService
                 $skipped[] = ['id' => $document->id, 'name' => $document->stored_name, 'reason' => 'Droit de téléchargement insuffisant.'];
             } elseif ($version === null || ! $this->storage->exists($version->storage_path)) {
                 $skipped[] = ['id' => $document->id, 'name' => $document->stored_name, 'reason' => 'Fichier introuvable.'];
+            } elseif ($version->scan_status === \App\Services\Documents\Processing\ScanResult::INFECTED) {
+                $skipped[] = ['id' => $document->id, 'name' => $document->stored_name, 'reason' => 'Fichier bloqué : un virus a été détecté.'];
             } else {
                 $included->push($document);
             }

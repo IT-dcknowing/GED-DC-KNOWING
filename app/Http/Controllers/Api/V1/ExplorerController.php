@@ -144,9 +144,12 @@ class ExplorerController extends Controller
 
         if (filled($data['q'] ?? null)) {
             $term = '%'.str_replace(['%', '_'], ['\%', '\_'], mb_strtolower($data['q'])).'%';
+            // Étape 3 (T3) : aussi dans le contenu des fichiers (index de mots chiffrés).
+            $content = app(\App\Services\Documents\Processing\TextIndex::class)->matchingIds((string) $data['q'], (int) $request->user()->company_id);
             $query->where(fn ($q) => $q->whereRaw('lower(stored_name) like ?', [$term])
                 ->orWhereRaw('lower(label) like ?', [$term])
-                ->orWhereRaw('lower(tiers) like ?', [$term]));
+                ->orWhereRaw('lower(tiers) like ?', [$term])
+                ->when($content, fn ($w) => $w->orWhereIn('id', $content)));
         }
 
         return DocumentResource::collection($query->orderByDesc('document_date')->orderByDesc('id')->limit(500)->get());
