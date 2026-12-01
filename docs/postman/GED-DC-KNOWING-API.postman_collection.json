@@ -15016,6 +15016,1264 @@
                     }
                 }
             ]
+        },
+        {
+            "name": "ACTIONS GROUPÉES, RESTAURATION ET QUOTA",
+            "description": "Étape 2 de la feuille de route (décisions B1 à B4) : ZIP en flux des versions courantes (contrôle préalable puis téléchargement), restauration d'une ancienne version en nouvelle version, déplacement, soumission et corbeille groupés avec liste des documents ignorés, quota de stockage fixé par la plateforme. Client de test créé à chaque exécution (préfixe POSTMAN). Lancer depuis docs/postman.",
+            "item": [
+                {
+                    "name": "E2.00 Cookie CSRF (Sanctum)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 204\", function () {",
+                                    "    pm.response.to.have.status(204);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": "{{base_url}}/sanctum/csrf-cookie"
+                    }
+                },
+                {
+                    "name": "E2.00b Fermeture d'une session précédente",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Aucune session ouverte après cette requête (204 ou 401)\", function () {",
+                                    "    pm.expect(pm.response.code).to.be.oneOf([204, 401]);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/auth/logout"
+                    }
+                },
+                {
+                    "name": "E2.01 Connexion du collaborateur",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Département conservé\", function () {",
+                                    "    const d = pm.response.json().data;",
+                                    "    pm.collectionVariables.set('e2_department_id', d.department.id);",
+                                    "    pm.collectionVariables.set('e2_year', new Date().getFullYear());",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/auth/login",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"{{standard_email}}\",\n    \"password\": \"{{standard_password}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "E2.02 Déconnexion",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 204\", function () {",
+                                    "    pm.response.to.have.status(204);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/auth/logout"
+                    }
+                },
+                {
+                    "name": "E2.03 Connexion de l'administrateur",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/auth/login",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"{{admin_email}}\",\n    \"password\": \"{{admin_password}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "E2.04 Client de test suivi par le département",
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.collectionVariables.set('e2_suffix', Date.now().toString(36).toUpperCase().slice(-6));"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 201\", function () {",
+                                    "    pm.response.to.have.status(201);",
+                                    "});",
+                                    "pm.test(\"Client créé\", function () {",
+                                    "    pm.collectionVariables.set('e2_client_id', pm.response.json().data.id);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/clients",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"name\": \"POSTMAN ETAPE2 {{e2_suffix}}\",\n    \"department_ids\": [\n        \"{{e2_department_id}}\"\n    ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "E2.06 Déconnexion",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 204\", function () {",
+                                    "    pm.response.to.have.status(204);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/auth/logout"
+                    }
+                },
+                {
+                    "name": "E2.07 Connexion du collaborateur",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/auth/login",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"{{standard_email}}\",\n    \"password\": \"{{standard_password}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "E2.08 Types du dépôt guidé",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Types conservés\", function () {",
+                                    "    const t = pm.response.json().data;",
+                                    "    pm.collectionVariables.set('e2_type_fact', t.find(x => x.code === 'FACT-ACH').id);",
+                                    "    pm.collectionVariables.set('e2_type_bq', t.find(x => x.code === 'REL-BQ').id);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/explorer/types"
+                    }
+                },
+                {
+                    "name": "E2.09 Dépôt d'une facture",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 201\", function () {",
+                                    "    pm.response.to.have.status(201);",
+                                    "});",
+                                    "pm.test(\"Document créé\", function () {",
+                                    "    const d = pm.response.json();",
+                                    "    pm.collectionVariables.set('e2_doc_a', d.data[0].id);",
+                                    "    pm.collectionVariables.set('e2_folder_ach', d.folder_id);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/documents",
+                        "body": {
+                            "mode": "formdata",
+                            "formdata": [
+                                {
+                                    "key": "files[]",
+                                    "type": "file",
+                                    "src": "fixtures/document-test.pdf"
+                                },
+                                {
+                                    "key": "space",
+                                    "value": "client",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "client_id",
+                                    "value": "{{e2_client_id}}",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "document_type_id",
+                                    "value": "{{e2_type_fact}}",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "exercise",
+                                    "value": "{{e2_year}}",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "document_date",
+                                    "value": "{{e2_year}}-03-15",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "tiers",
+                                    "value": "Orange CI",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "label",
+                                    "value": "Abonnement fibre",
+                                    "type": "text"
+                                }
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "E2.10 Dépôt d'un relevé bancaire",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 201\", function () {",
+                                    "    pm.response.to.have.status(201);",
+                                    "});",
+                                    "pm.test(\"Document créé\", function () {",
+                                    "    pm.collectionVariables.set('e2_doc_b', pm.response.json().data[0].id);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/documents",
+                        "body": {
+                            "mode": "formdata",
+                            "formdata": [
+                                {
+                                    "key": "files[]",
+                                    "type": "file",
+                                    "src": "fixtures/document-version-test.pdf"
+                                },
+                                {
+                                    "key": "space",
+                                    "value": "client",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "client_id",
+                                    "value": "{{e2_client_id}}",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "document_type_id",
+                                    "value": "{{e2_type_bq}}",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "exercise",
+                                    "value": "{{e2_year}}",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "document_date",
+                                    "value": "{{e2_year}}-03-15",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "tiers",
+                                    "value": "Orange CI",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "label",
+                                    "value": "Releve mars",
+                                    "type": "text"
+                                }
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "E2.11 Contrôle préalable du ZIP (B2)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Deux documents retenus, un écarté\", function () {",
+                                    "    const d = pm.response.json();",
+                                    "    pm.expect(d.count).to.eql(2);",
+                                    "    pm.expect(d.total_bytes).to.be.above(0);",
+                                    "    pm.expect(d.skipped).to.have.length(1);",
+                                    "    pm.expect(d.skipped[0].reason).to.include('introuvable');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/documents/bulk/zip-check",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"ids\": [\n        \"{{e2_doc_a}}\",\n        \"{{e2_doc_b}}\",\n        999999999\n    ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "E2.12 Téléchargement du ZIP en flux",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Archive ZIP, jamais mise en cache\", function () {",
+                                    "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/zip');",
+                                    "    pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');",
+                                    "    pm.expect(pm.response.headers.get('Content-Disposition')).to.include('.zip');",
+                                    "    pm.expect(pm.response.responseSize).to.be.above(100);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/documents/bulk/zip?ids={{e2_doc_a}},{{e2_doc_b}}"
+                    }
+                },
+                {
+                    "name": "E2.13 Nouvelle version de la facture",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 201\", function () {",
+                                    "    pm.response.to.have.status(201);",
+                                    "});",
+                                    "pm.test(\"Version 2\", function () {",
+                                    "    pm.expect(pm.response.json().data.versions_count).to.eql(2);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/documents/{{e2_doc_a}}/versions",
+                        "body": {
+                            "mode": "formdata",
+                            "formdata": [
+                                {
+                                    "key": "file",
+                                    "type": "file",
+                                    "src": "fixtures/document-version-test.pdf"
+                                },
+                                {
+                                    "key": "note",
+                                    "value": "Version de contrôle Postman",
+                                    "type": "text"
+                                }
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "E2.14 Historique des versions",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Version 1 conservée\", function () {",
+                                    "    const v = pm.response.json().data;",
+                                    "    pm.collectionVariables.set('e2_v1_id', v.find(x => x.number === 1).id);",
+                                    "    pm.collectionVariables.set('e2_versions', v.length);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/documents/{{e2_doc_a}}/versions"
+                    }
+                },
+                {
+                    "name": "E2.15 Restauration de la version 1 en nouvelle version (B3)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 201\", function () {",
+                                    "    pm.response.to.have.status(201);",
+                                    "});",
+                                    "pm.test(\"Version 1 restaurée en version 3\", function () {",
+                                    "    const d = pm.response.json();",
+                                    "    pm.expect(d.message).to.eql('Version 1 restaurée en version 3.');",
+                                    "    pm.expect(d.data.versions_count).to.eql(3);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/documents/{{e2_doc_a}}/versions/{{e2_v1_id}}/restore",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"comment\": \"Contrôle Postman\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "E2.15b Note automatique de la restauration",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Historique intact et note de restauration\", function () {",
+                                    "    const v = pm.response.json().data;",
+                                    "    pm.expect(v).to.have.length(3);",
+                                    "    pm.expect(v.find(x => x.number === 3).note).to.eql('Restauration de la version 1 : Contrôle Postman');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/documents/{{e2_doc_a}}/versions"
+                    }
+                },
+                {
+                    "name": "E2.16 Déplacement groupé vers les achats (B1)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Le relevé est déplacé, la facture y est déjà\", function () {",
+                                    "    const d = pm.response.json();",
+                                    "    pm.expect(d.done).to.have.length(1);",
+                                    "    pm.expect(d.done[0].id).to.eql(Number(pm.collectionVariables.get('e2_doc_b')));",
+                                    "    pm.expect(d.skipped[0].reason).to.include('déjà dans ce dossier');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/documents/bulk/move",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"ids\": [\n        \"{{e2_doc_a}}\",\n        \"{{e2_doc_b}}\"\n    ],\n    \"destination_id\": \"{{e2_folder_ach}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "E2.17 Soumission groupée : aucun brouillon",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Les deux documents sont ignorés avec leur motif\", function () {",
+                                    "    const d = pm.response.json();",
+                                    "    pm.expect(d.done).to.have.length(0);",
+                                    "    pm.expect(d.skipped).to.have.length(2);",
+                                    "    pm.expect(d.skipped[0].reason).to.include('brouillon');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/documents/bulk/submit",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"ids\": [\n        \"{{e2_doc_a}}\",\n        \"{{e2_doc_b}}\"\n    ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "E2.18 Corbeille groupée sans le droit de suppression",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Rien n'est supprimé\", function () {",
+                                    "    const d = pm.response.json();",
+                                    "    pm.expect(d.done).to.have.length(0);",
+                                    "    pm.expect(d.skipped[0].reason).to.include('Droit de suppression');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/documents/bulk/trash",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"ids\": [\n        \"{{e2_doc_a}}\",\n        \"{{e2_doc_b}}\"\n    ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "E2.19 Lot de plus de cent documents refusé",
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.variables.set('e2_many', JSON.stringify(Array.from({ length: 101 }, (_, i) => i + 1)));"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 422\", function () {",
+                                    "    pm.response.to.have.status(422);",
+                                    "});",
+                                    "pm.test(\"Erreur sur le champ « ids » : « Cent documents au plus »\", function () {",
+                                    "    const errors = pm.response.json().errors || {};",
+                                    "    pm.expect(errors, 'erreurs de validation').to.have.property(\"ids\");",
+                                    "    pm.expect(errors[\"ids\"].join(' ')).to.include(\"Cent documents au plus\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/documents/bulk/trash",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"ids\": {{e2_many}}\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "E2.20 Déconnexion",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 204\", function () {",
+                                    "    pm.response.to.have.status(204);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/auth/logout"
+                    }
+                },
+                {
+                    "name": "E2.21 Connexion du Responsable GED",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/auth/login",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"{{ged_email}}\",\n    \"password\": \"{{ged_password}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "E2.22 Jauge de stockage dans les Paramètres (B4)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Espace utilisé et seuil d'alerte\", function () {",
+                                    "    const s = pm.response.json().storage;",
+                                    "    pm.expect(s.used_bytes).to.be.above(0);",
+                                    "    pm.expect(s.alert_percent).to.eql(80);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/settings"
+                    }
+                },
+                {
+                    "name": "E2.22b Nouvelle rubrique de l'Espace Cabinet (D1)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 201\", function () {",
+                                    "    pm.response.to.have.status(201);",
+                                    "});",
+                                    "pm.test(\"Rubrique de premier niveau\", function () {",
+                                    "    const d = pm.response.json().data;",
+                                    "    pm.expect(d.parent_id).to.eql(null);",
+                                    "    pm.collectionVariables.set('e2_rubric_id', d.id);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/folders",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"space\": \"cabinet\",\n    \"name\": \"POSTMAN RUBRIQUE {{e2_suffix}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "E2.22c Nom déjà utilisé refusé",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 422\", function () {",
+                                    "    pm.response.to.have.status(422);",
+                                    "});",
+                                    "pm.test(\"Erreur sur le champ « name » : « porte déjà ce nom »\", function () {",
+                                    "    const errors = pm.response.json().errors || {};",
+                                    "    pm.expect(errors, 'erreurs de validation').to.have.property(\"name\");",
+                                    "    pm.expect(errors[\"name\"].join(' ')).to.include(\"porte déjà ce nom\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/folders",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"space\": \"cabinet\",\n    \"name\": \"postman rubrique {{e2_suffix}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "E2.22d Suppression de la rubrique vide",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "DELETE",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/folders/{{e2_rubric_id}}"
+                    }
+                },
+                {
+                    "name": "E2.23 Corbeille groupée par le Responsable GED",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Les deux documents partent à la corbeille\", function () {",
+                                    "    const d = pm.response.json();",
+                                    "    pm.expect(d.done).to.have.length(2);",
+                                    "    pm.expect(d.message).to.include('placé(s) dans la corbeille');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/documents/bulk/trash",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"ids\": [\n        \"{{e2_doc_a}}\",\n        \"{{e2_doc_b}}\"\n    ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "E2.24 Journal : actions groupées tracées",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Au moins une action groupée\", function () {",
+                                    "    pm.expect(pm.response.json().data.length).to.be.above(0);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/admin/audit-logs?event=document.bulk_action"
+                    }
+                },
+                {
+                    "name": "E2.25 Déconnexion",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 204\", function () {",
+                                    "    pm.response.to.have.status(204);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/auth/logout"
+                    }
+                },
+                {
+                    "name": "E2.26 Connexion du Super Administrateur de la plateforme",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/auth/login",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"{{platform_email}}\",\n    \"password\": \"{{platform_password}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "E2.27 Compagnie DCK et espace utilisé",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Espace utilisé fourni\", function () {",
+                                    "    const c = pm.response.json().data.find(x => x.code === 'DCK');",
+                                    "    pm.expect(c.storage_used_bytes).to.be.above(0);",
+                                    "    pm.collectionVariables.set('e2_company_id', c.id);",
+                                    "    pm.collectionVariables.set('e2_previous_quota', c.storage_quota_gb === null ? '' : String(c.storage_quota_gb));",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/companies?search=DCK"
+                    }
+                },
+                {
+                    "name": "E2.28 Quota invalide refusé",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 422\", function () {",
+                                    "    pm.response.to.have.status(422);",
+                                    "});",
+                                    "pm.test(\"Erreur sur le champ « storage_quota_gb » : « au moins 1 Go »\", function () {",
+                                    "    const errors = pm.response.json().errors || {};",
+                                    "    pm.expect(errors, 'erreurs de validation').to.have.property(\"storage_quota_gb\");",
+                                    "    pm.expect(errors[\"storage_quota_gb\"].join(' ')).to.include(\"au moins 1 Go\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "PATCH",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/companies/{{e2_company_id}}",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"storage_quota_gb\": 0\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "E2.29 Quota fixé à 500 Go",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Quota enregistré\", function () {",
+                                    "    pm.expect(pm.response.json().data.storage_quota_gb).to.eql(500);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "PATCH",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/companies/{{e2_company_id}}",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"storage_quota_gb\": 500\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "E2.30 Quota précédent rétabli",
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "const previous = pm.collectionVariables.get('e2_previous_quota');",
+                                    "pm.variables.set('e2_quota_body', previous === '' ? 'null' : previous);"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "PATCH",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/companies/{{e2_company_id}}",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"storage_quota_gb\": {{e2_quota_body}}\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "E2.31 Déconnexion",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 204\", function () {",
+                                    "    pm.response.to.have.status(204);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/auth/logout"
+                    }
+                }
+            ]
         }
     ]
 }

@@ -334,6 +334,8 @@ Les contrôles du journal d'audit vérifient en plus que l'entrée trouvée date
 | Erreur 500 au dépôt d'un document, « Chiffrement des documents : … » dans le journal | Clés de chiffrement absentes ou invalides dans `.env` | Section 3, puis `php artisan config:clear` |
 | Erreur 409 `FILE_INTEGRITY` sur un aperçu ou un téléchargement | Fichier stocké altéré, ou clé maîtresse retirée du trousseau | `php artisan ged:documents-verify` ; restaurer le fichier ou remettre la clé |
 | Erreur 429 sur des aperçus ou téléchargements | Plus de 120 fichiers par minute pour le même compte | Attendre une minute |
+| Erreur 429 sur un ZIP (E2.12) | Plus de 120 documents téléchargés en ZIP en une minute par le même compte | Attendre une minute |
+| E2.29 ou E2.30 en échec | Le quota de la compagnie DCK a été modifié à la main entre deux exécutions | Vérifier le quota dans le module Compagnies ; E2.30 rétablit la valeur lue en E2.27 |
 
 ## 12. Couverture des 35 règles et limites
 

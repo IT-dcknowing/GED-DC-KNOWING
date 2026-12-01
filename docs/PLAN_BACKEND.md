@@ -534,6 +534,18 @@ Développé le 27/11/2026. Décisions Q-10, MAN-05 et E1 à E4 : voir `docs/DECI
 - **Tests :** 16 tests (fichier illisible sur le disque, restitution identique y compris sur plusieurs blocs, altération, troncature, échange de fichiers, isolation entre compagnies, doublons, rotation, migration, vérification, configuration absente, limitation de débit).
 - **Limites :** voir la section « Limites connues » de la procédure.
 
+### Étape 2 de la feuille de route de l'audit (1er/12/2026, À valider)
+
+- **Décisions B1 à B4 et D1 à D3** (voir `docs/DECISIONS.md`).
+- **Sélection multiple (B1) :** cases à cocher dans les listes de l'Explorateur et barre de sélection de la maquette (Télécharger, Déplacer, Soumettre, Supprimer, Désélectionner), chaque bouton n'apparaissant que si un document coché le permet. Chaque document est contrôlé comme s'il était seul (droits, périmètre, exercice clôturé, verrou L3 avec motif commun) ; les documents refusés sont ignorés et listés avec leur motif. 100 documents au plus par lot. Journal : action individuelle par document et résumé du lot (`document.bulk_action`). API `POST /api/v1/documents/bulk/{trash,move,submit,zip-check}`.
+- **ZIP (B2) :** contrôle préalable (documents retenus, taille, écartés), puis `GET /api/v1/documents/bulk/zip?ids=` : archive produite en flux, fichiers déchiffrés bloc par bloc et compressés à la volée (formats déjà compressés stockés tels quels), aucun fichier temporaire. Rangement Client/Dossier/nom ; 1 Go en clair au plus ; budget de 120 documents par minute et par compte ; fichier illisible écarté et journalisé ; `document.zip_downloaded` et un `document.downloaded` par fichier.
+- **Restauration d'une version (B3) :** bouton dans l'historique de la fiche ; la version choisie est re-chiffrée (nouvelle clé) en version n+1, note « Restauration de la version k » et commentaire facultatif ; mêmes contrôles qu'une nouvelle version ; un document du circuit repasse En attente. `POST /api/v1/documents/{id}/versions/{v}/restore`, `document.version_restored`.
+- **Quota (B4) :** `compagnies.storage_quota_gb` (migration `2026_12_01_120000`, vide : illimité), fixé par le Super Administrateur dans le module Compagnies (colonne « Stockage », champ « Quota de stockage (Go) ») ; espace utilisé = taille en clair de toutes les versions, corbeille comprise ; dépôt, nouvelle version et restauration refusés au-delà ; alerte (`storage.alert`) aux comptes settings.documentary au franchissement de 80 % ; carte « Espace de stockage » dans les Paramètres.
+- **Rubriques de l'Espace Cabinet (D1 à D3) :** bouton « Nouvelle rubrique » à la racine de l'Espace Cabinet (`POST /api/v1/folders` avec `space=cabinet` sans parent), numérotée après les rubriques existantes, visible par toute la compagnie.
+- **Correctifs :** déplacement d'un document vers un dossier où son nom existe déjà : suffixe « -2 » (règle X4) ; débordement horizontal de la page quand le tableau des documents est plus large que sa colonne ; tailles affichées en Go au-delà de 1 Go et « 0 Ko » pour un espace vide.
+- **Données :** base locale sauvegardée dans `storage/backups/ged-dc-knowing_avant_etape2_2026-12-01.sql`.
+- **Tests :** 15 tests backend (actions groupées, ZIP, restauration, quota, rubriques), 4 tests frontend ; dossier Postman « ACTIONS GROUPÉES, RESTAURATION ET QUOTA » de 36 requêtes.
+
 ### Lot 6.4 : Alertes d'échéances CGA (optionnel, Bloqué)
 
 - Échéances du 31/01, du 30/04 et du 30/06 (ARB-09).

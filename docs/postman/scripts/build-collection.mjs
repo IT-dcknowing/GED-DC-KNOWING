@@ -2606,6 +2606,156 @@ const step1Folder = folder(
     ],
 );
 
+/* ------------------------------------- étape 2 : actions groupées, restauration, quota */
+
+const E2_DEPOSIT = (type, label, src) => ({
+    file: { key: 'files[]', src },
+    form: { space: 'client', client_id: '{{e2_client_id}}', document_type_id: '{{' + type + '}}', exercise: '{{e2_year}}', document_date: '{{e2_year}}-03-15', tiers: 'Orange CI', label },
+});
+
+const rawJson = (req, placeholder, variable) => {
+    req.request.body.raw = req.request.body.raw.replace(JSON.stringify(placeholder), '{{' + variable + '}}');
+
+    return req;
+};
+
+const step2Folder = folder(
+    'ACTIONS GROUPÉES, RESTAURATION ET QUOTA',
+    "Étape 2 de la feuille de route (décisions B1 à B4) : ZIP en flux des versions courantes (contrôle préalable puis "
+        + "téléchargement), restauration d'une ancienne version en nouvelle version, déplacement, soumission et corbeille "
+        + "groupés avec liste des documents ignorés, quota de stockage fixé par la plateforme. Client de test créé à chaque "
+        + "exécution (préfixe POSTMAN). Lancer depuis docs/postman.",
+    [
+        request('E2.00 Cookie CSRF (Sanctum)', 'GET', '/sanctum/csrf-cookie', { tests: [status(204)].join('\n') }),
+        request("E2.00b Fermeture d'une session précédente", 'POST', '/api/v1/auth/logout', {
+            tests: test('Aucune session ouverte après cette requête (204 ou 401)', '    pm.expect(pm.response.code).to.be.oneOf([204, 401]);'),
+        }),
+        request('E2.01 Connexion du collaborateur', 'POST', LOGIN, {
+            body: login('standard_email', 'standard_password'),
+            tests: [status(200), test('Département conservé', [
+                '    const d = pm.response.json().data;',
+                "    pm.collectionVariables.set('e2_department_id', d.department.id);",
+                "    pm.collectionVariables.set('e2_year', new Date().getFullYear());",
+            ].join('\n'))].join('\n'),
+        }),
+        logout('E2.02 Déconnexion'),
+        request("E2.03 Connexion de l'administrateur", 'POST', LOGIN, { body: login('admin_email', 'admin_password'), tests: [status(200)].join('\n') }),
+        request('E2.04 Client de test suivi par le département', 'POST', '/api/v1/clients', {
+            pre: "pm.collectionVariables.set('e2_suffix', Date.now().toString(36).toUpperCase().slice(-6));",
+            body: { name: 'POSTMAN ETAPE2 {{e2_suffix}}', department_ids: ['{{e2_department_id}}'] },
+            tests: [status(201), test('Client créé', "    pm.collectionVariables.set('e2_client_id', pm.response.json().data.id);")].join('\n'),
+        }),
+        logout('E2.06 Déconnexion'),
+        request('E2.07 Connexion du collaborateur', 'POST', LOGIN, { body: login('standard_email', 'standard_password'), tests: [status(200)].join('\n') }),
+        request('E2.08 Types du dépôt guidé', 'GET', '/api/v1/explorer/types', {
+            tests: [status(200), test('Types conservés', "    const t = pm.response.json().data;\n    pm.collectionVariables.set('e2_type_fact', t.find(x => x.code === 'FACT-ACH').id);\n    pm.collectionVariables.set('e2_type_bq', t.find(x => x.code === 'REL-BQ').id);")].join('\n'),
+        }),
+        request('E2.09 Dépôt d\'une facture', 'POST', '/api/v1/documents', {
+            ...E2_DEPOSIT('e2_type_fact', 'Abonnement fibre', 'fixtures/document-test.pdf'),
+            tests: [status(201), test('Document créé', "    const d = pm.response.json();\n    pm.collectionVariables.set('e2_doc_a', d.data[0].id);\n    pm.collectionVariables.set('e2_folder_ach', d.folder_id);")].join('\n'),
+        }),
+        request('E2.10 Dépôt d\'un relevé bancaire', 'POST', '/api/v1/documents', {
+            ...E2_DEPOSIT('e2_type_bq', 'Releve mars', 'fixtures/document-version-test.pdf'),
+            tests: [status(201), test('Document créé', "    pm.collectionVariables.set('e2_doc_b', pm.response.json().data[0].id);")].join('\n'),
+        }),
+        request('E2.11 Contrôle préalable du ZIP (B2)', 'POST', '/api/v1/documents/bulk/zip-check', {
+            body: { ids: ['{{e2_doc_a}}', '{{e2_doc_b}}', 999999999] },
+            tests: [status(200), test('Deux documents retenus, un écarté', [
+                '    const d = pm.response.json();',
+                '    pm.expect(d.count).to.eql(2);',
+                '    pm.expect(d.total_bytes).to.be.above(0);',
+                '    pm.expect(d.skipped).to.have.length(1);',
+                "    pm.expect(d.skipped[0].reason).to.include('introuvable');",
+            ].join('\n'))].join('\n'),
+        }),
+        request('E2.12 Téléchargement du ZIP en flux', 'GET', '/api/v1/documents/bulk/zip?ids={{e2_doc_a}},{{e2_doc_b}}', {
+            tests: [status(200), test('Archive ZIP, jamais mise en cache', [
+                "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/zip');",
+                "    pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');",
+                "    pm.expect(pm.response.headers.get('Content-Disposition')).to.include('.zip');",
+                '    pm.expect(pm.response.responseSize).to.be.above(100);',
+            ].join('\n'))].join('\n'),
+        }),
+        request('E2.13 Nouvelle version de la facture', 'POST', '/api/v1/documents/{{e2_doc_a}}/versions', {
+            file: { key: 'file', src: 'fixtures/document-version-test.pdf' },
+            form: { note: 'Version de contrôle Postman' },
+            tests: [status(201), test('Version 2', '    pm.expect(pm.response.json().data.versions_count).to.eql(2);')].join('\n'),
+        }),
+        request('E2.14 Historique des versions', 'GET', '/api/v1/documents/{{e2_doc_a}}/versions', {
+            tests: [status(200), test('Version 1 conservée', "    const v = pm.response.json().data;\n    pm.collectionVariables.set('e2_v1_id', v.find(x => x.number === 1).id);\n    pm.collectionVariables.set('e2_versions', v.length);")].join('\n'),
+        }),
+        request('E2.15 Restauration de la version 1 en nouvelle version (B3)', 'POST', '/api/v1/documents/{{e2_doc_a}}/versions/{{e2_v1_id}}/restore', {
+            body: { comment: 'Contrôle Postman' },
+            tests: [status(201), test('Version 1 restaurée en version 3', "    const d = pm.response.json();\n    pm.expect(d.message).to.eql('Version 1 restaurée en version 3.');\n    pm.expect(d.data.versions_count).to.eql(3);")].join('\n'),
+        }),
+        request('E2.15b Note automatique de la restauration', 'GET', '/api/v1/documents/{{e2_doc_a}}/versions', {
+            tests: [status(200), test('Historique intact et note de restauration', "    const v = pm.response.json().data;\n    pm.expect(v).to.have.length(3);\n    pm.expect(v.find(x => x.number === 3).note).to.eql('Restauration de la version 1 : Contrôle Postman');")].join('\n'),
+        }),
+        request('E2.16 Déplacement groupé vers les achats (B1)', 'POST', '/api/v1/documents/bulk/move', {
+            body: { ids: ['{{e2_doc_a}}', '{{e2_doc_b}}'], destination_id: '{{e2_folder_ach}}' },
+            tests: [status(200), test('Le relevé est déplacé, la facture y est déjà', [
+                '    const d = pm.response.json();',
+                '    pm.expect(d.done).to.have.length(1);',
+                "    pm.expect(d.done[0].id).to.eql(Number(pm.collectionVariables.get('e2_doc_b')));",
+                "    pm.expect(d.skipped[0].reason).to.include('déjà dans ce dossier');",
+            ].join('\n'))].join('\n'),
+        }),
+        request('E2.17 Soumission groupée : aucun brouillon', 'POST', '/api/v1/documents/bulk/submit', {
+            body: { ids: ['{{e2_doc_a}}', '{{e2_doc_b}}'] },
+            tests: [status(200), test('Les deux documents sont ignorés avec leur motif', "    const d = pm.response.json();\n    pm.expect(d.done).to.have.length(0);\n    pm.expect(d.skipped).to.have.length(2);\n    pm.expect(d.skipped[0].reason).to.include('brouillon');")].join('\n'),
+        }),
+        request('E2.18 Corbeille groupée sans le droit de suppression', 'POST', '/api/v1/documents/bulk/trash', {
+            body: { ids: ['{{e2_doc_a}}', '{{e2_doc_b}}'] },
+            tests: [status(200), test('Rien n\'est supprimé', "    const d = pm.response.json();\n    pm.expect(d.done).to.have.length(0);\n    pm.expect(d.skipped[0].reason).to.include('Droit de suppression');")].join('\n'),
+        }),
+        rawJson(request('E2.19 Lot de plus de cent documents refusé', 'POST', '/api/v1/documents/bulk/trash', {
+            pre: "pm.variables.set('e2_many', JSON.stringify(Array.from({ length: 101 }, (_, i) => i + 1)));",
+            body: { ids: '__MANY__' },
+            tests: [status(422), fieldError('ids', 'Cent documents au plus')].join('\n'),
+        }), '__MANY__', 'e2_many'),
+        logout('E2.20 Déconnexion'),
+        request('E2.21 Connexion du Responsable GED', 'POST', LOGIN, { body: login('ged_email', 'ged_password'), tests: [status(200)].join('\n') }),
+        request('E2.22 Jauge de stockage dans les Paramètres (B4)', 'GET', '/api/v1/settings', {
+            tests: [status(200), test('Espace utilisé et seuil d\'alerte', "    const s = pm.response.json().storage;\n    pm.expect(s.used_bytes).to.be.above(0);\n    pm.expect(s.alert_percent).to.eql(80);")].join('\n'),
+        }),
+        request("E2.22b Nouvelle rubrique de l'Espace Cabinet (D1)", 'POST', '/api/v1/folders', {
+            body: { space: 'cabinet', name: 'POSTMAN RUBRIQUE {{e2_suffix}}' },
+            tests: [status(201), test('Rubrique de premier niveau', "    const d = pm.response.json().data;\n    pm.expect(d.parent_id).to.eql(null);\n    pm.collectionVariables.set('e2_rubric_id', d.id);")].join('\n'),
+        }),
+        request('E2.22c Nom déjà utilisé refusé', 'POST', '/api/v1/folders', {
+            body: { space: 'cabinet', name: 'postman rubrique {{e2_suffix}}' },
+            tests: [status(422), fieldError('name', 'porte déjà ce nom')].join('\n'),
+        }),
+        request('E2.22d Suppression de la rubrique vide', 'DELETE', '/api/v1/folders/{{e2_rubric_id}}', { tests: [status(200)].join('\n') }),
+        request('E2.23 Corbeille groupée par le Responsable GED', 'POST', '/api/v1/documents/bulk/trash', {
+            body: { ids: ['{{e2_doc_a}}', '{{e2_doc_b}}'] },
+            tests: [status(200), test('Les deux documents partent à la corbeille', "    const d = pm.response.json();\n    pm.expect(d.done).to.have.length(2);\n    pm.expect(d.message).to.include('placé(s) dans la corbeille');")].join('\n'),
+        }),
+        request('E2.24 Journal : actions groupées tracées', 'GET', '/api/v1/admin/audit-logs?event=document.bulk_action', {
+            tests: [status(200), test('Au moins une action groupée', '    pm.expect(pm.response.json().data.length).to.be.above(0);')].join('\n'),
+        }),
+        logout('E2.25 Déconnexion'),
+        request('E2.26 Connexion du Super Administrateur de la plateforme', 'POST', LOGIN, { body: login('platform_email', 'platform_password'), tests: [status(200)].join('\n') }),
+        request('E2.27 Compagnie DCK et espace utilisé', 'GET', '/api/v1/companies?search=DCK', {
+            tests: [status(200), test('Espace utilisé fourni', "    const c = pm.response.json().data.find(x => x.code === 'DCK');\n    pm.expect(c.storage_used_bytes).to.be.above(0);\n    pm.collectionVariables.set('e2_company_id', c.id);\n    pm.collectionVariables.set('e2_previous_quota', c.storage_quota_gb === null ? '' : String(c.storage_quota_gb));")].join('\n'),
+        }),
+        request('E2.28 Quota invalide refusé', 'PATCH', '/api/v1/companies/{{e2_company_id}}', {
+            body: { storage_quota_gb: 0 },
+            tests: [status(422), fieldError('storage_quota_gb', 'au moins 1 Go')].join('\n'),
+        }),
+        request('E2.29 Quota fixé à 500 Go', 'PATCH', '/api/v1/companies/{{e2_company_id}}', {
+            body: { storage_quota_gb: 500 },
+            tests: [status(200), test('Quota enregistré', '    pm.expect(pm.response.json().data.storage_quota_gb).to.eql(500);')].join('\n'),
+        }),
+        rawJson(request('E2.30 Quota précédent rétabli', 'PATCH', '/api/v1/companies/{{e2_company_id}}', {
+            pre: "const previous = pm.collectionVariables.get('e2_previous_quota');\npm.variables.set('e2_quota_body', previous === '' ? 'null' : previous);",
+            body: { storage_quota_gb: '__QUOTA__' },
+            tests: [status(200)].join('\n'),
+        }), '__QUOTA__', 'e2_quota_body'),
+        logout('E2.31 Déconnexion'),
+    ],
+);
+
 /* ------------------------------------------------------- logo (étape C) */
 
 const logo = folder(
@@ -2750,6 +2900,7 @@ const collection = {
         settingsFolder,
         headerFolder,
         step1Folder,
+        step2Folder,
     ],
 };
 
