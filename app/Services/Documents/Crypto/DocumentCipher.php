@@ -48,15 +48,19 @@ class DocumentCipher
         $header = self::MAGIC.chr(self::VERSION).pack('N', $chunkSize).random_bytes(8);
         $context = $this->context($companyId, $storagePath);
 
-        $in = fopen($source, 'rb');
-        $out = fopen($destination, 'xb');
+        $in = @fopen($source, 'rb');
+        $out = $in === false ? false : @fopen($destination, 'xb');
 
         if ($in === false || $out === false) {
+            if ($in !== false) {
+                fclose($in);
+            }
+
             throw new RuntimeException('Chiffrement : fichier source ou destination inaccessible.');
         }
 
         try {
-            fwrite($out, $header);
+            $this->write($out, $header);
             $index = 0;
             $current = $this->readFull($in, $chunkSize);
 
@@ -71,7 +75,7 @@ class DocumentCipher
                     throw new RuntimeException('Chiffrement : échec d\'OpenSSL.');
                 }
 
-                fwrite($out, $cipher.$tag);
+                $this->write($out, $cipher.$tag);
 
                 if ($final) {
                     break;
@@ -79,6 +83,9 @@ class DocumentCipher
 
                 $current = $next;
                 $index++;
+            }
+            if (! fflush($out)) {
+                throw new RuntimeException('Chiffrement : écriture du fichier chiffré incomplète.');
             }
         } finally {
             fclose($in);
@@ -222,6 +229,28 @@ class DocumentCipher
         }
 
         return $dek;
+    }
+
+    /**
+     * Écriture complète ou exception (disque plein, quota) : jamais de fichier chiffré incomplet
+     * enregistré comme valide.
+     *
+     * @param  resource  $handle
+     */
+    private function write($handle, string $data): void
+    {
+        $length = strlen($data);
+        $written = 0;
+
+        while ($written < $length) {
+            $result = fwrite($handle, substr($data, $written));
+
+            if ($result === false || $result === 0) {
+                throw new RuntimeException('Chiffrement : écriture du fichier chiffré impossible (espace disque ?).');
+            }
+
+            $written += $result;
+        }
     }
 
     /** Clé de compagnie (choix 2) : HKDF-SHA256 de la clé maîtresse et de l'identifiant de compagnie. */

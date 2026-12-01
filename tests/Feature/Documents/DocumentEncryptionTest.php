@@ -347,6 +347,26 @@ class DocumentEncryptionTest extends TestCase
         app(KeyProvider::class)->masterKey('test1');
     }
 
+    public function test_encryption_never_overwrites_an_existing_file(): void
+    {
+        Storage::disk('local')->put('documents/source.bin', 'contenu');
+        Storage::disk('local')->put('documents/existant.gedenc', 'NE PAS ECRASER');
+
+        try {
+            app(DocumentCipher::class)->encryptFile(
+                Storage::disk('local')->path('documents/source.bin'),
+                Storage::disk('local')->path('documents/existant.gedenc'),
+                $this->defaultCompanyId(),
+                'documents/existant.gedenc',
+            );
+            $this->fail('La destination existante doit être refusée.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('inaccessible', $e->getMessage());
+        }
+
+        $this->assertSame('NE PAS ECRASER', Storage::disk('local')->get('documents/existant.gedenc'));
+    }
+
     public function test_the_key_generator_prints_a_valid_key_without_writing_it(): void
     {
         $env = base_path('.env');
