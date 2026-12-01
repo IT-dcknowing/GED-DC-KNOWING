@@ -4,11 +4,12 @@ import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { useSearchParams } from 'react-router';
 
 import { apiErrorMessage } from '@/api/client';
-import { folderLabel, type ExplorerDocument, type ExplorerFolder, type Space } from '@/api/explorer';
+import { folderLabel, type BulkResult, type ExplorerDocument, type ExplorerFolder, type Space } from '@/api/explorer';
 import { FormAlert } from '@/components/form/FormAlert';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/Toast';
+import { BulkBar, BulkResultDialog, BulkTrashDialog, ZipDialog } from '@/features/explorer/BulkDialogs';
 import { ClientList } from '@/features/explorer/ClientList';
 import { DepositDialog, type DepositPreset } from '@/features/explorer/DepositDialog';
 import { DocumentDetail } from '@/features/explorer/DocumentDetail';
@@ -19,7 +20,7 @@ import { FolderMenu, type FolderAction } from '@/features/explorer/FolderMenu';
 import { FolderTree } from '@/features/explorer/FolderTree';
 import { DeleteDocumentDialog, TrashDialog } from '@/features/explorer/TrashDialogs';
 import { ancestors, buildIndex, height } from '@/features/explorer/tree';
-import { useAddVersion, useUpdateMetadata, useExplorerClients, useFolderDocuments, useFolderMutations, useMoveDocument, useSearchDocuments, useTrashMutations, useTree } from '@/features/explorer/useExplorer';
+import { useAddVersion, useBulkAction, useUpdateMetadata, useExplorerClients, useFolderDocuments, useFolderMutations, useMoveDocument, useSearchDocuments, useTrashMutations, useTree } from '@/features/explorer/useExplorer';
 import { MetadataDialog } from '@/features/explorer/MetadataDialog';
 import { NewVersionDialog } from '@/features/explorer/VersionDialogs';
 import { ReviewDialog } from '@/features/validations/ReviewDialog';
@@ -58,7 +59,7 @@ export function ExplorerPage() {
     const [query, setQuery] = useState('');
     const [deposit, setDeposit] = useState<DepositPreset | null>(null);
     const [nameRequest, setNameRequest] = useState<NameRequest | null>(null);
-    const [pick, setPick] = useState<(PickRequest & { kind: 'folder' | 'document'; id: number }) | null>(null);
+    const [pick, setPick] = useState<(PickRequest & { kind: 'folder' | 'document' | 'bulk'; id: number }) | null>(null);
     const [toDelete, setToDelete] = useState<ExplorerFolder | null>(null);
     const [dialogError, setDialogError] = useState<string | null>(null);
     const [over, setOver] = useState(false);
@@ -71,6 +72,14 @@ export function ExplorerPage() {
     const [editing, setEditing] = useState<ExplorerDocument | null>(null);
     const [editError, setEditError] = useState<string | null>(null);
     const updateMetadata = useUpdateMetadata();
+    // Sélection multiple (étape 2, B1) : limitée à la liste affichée, vidée à chaque changement de dossier.
+    const [checked, setChecked] = useState<Set<number>>(new Set());
+    const [zipIds, setZipIds] = useState<number[] | null>(null);
+    const [bulkTrash, setBulkTrash] = useState(false);
+    const [bulkSubmit, setBulkSubmit] = useState(false);
+    const [bulkError, setBulkError] = useState<string | null>(null);
+    const [bulkResult, setBulkResult] = useState<BulkResult | null>(null);
+    const bulk = useBulkAction();
 
     useEffect(() => {
         if (clientId === null && clients.length > 0) setClientId(clients[0]!.id);
@@ -131,6 +140,7 @@ export function ExplorerPage() {
     const open = (id: number | null) => {
         setFolderId(id);
         setSelected(null);
+        setChecked(new Set());
         setQuery('');
         if (id !== null) {
             setExpanded((prev) => new Set([...prev, ...ancestors(index, id).map((f) => f.id)]));
@@ -141,6 +151,7 @@ export function ExplorerPage() {
         setSpace(next);
         setFolderId(null);
         setSelected(null);
+        setChecked(new Set());
         setQuery('');
     };
 
@@ -204,9 +215,10 @@ export function ExplorerPage() {
         const onError = (error: unknown) => setDialogError(errorText(error));
 
         if (nameRequest.mode === 'create') {
-            setExpanded((prev) => new Set([...prev, nameRequest.folderId]));
-            mutations.create.mutate({ parentId: nameRequest.folderId, name }, { onSuccess: () => done('Dossier créé'), onError });
-        } else {
+            const parentId = nameRequest.folderId;
+            if (parentId !== null) setExpanded((prev) => new Set([...prev, parentId]));
+            mutations.create.mutate({ parentId, name }, { onSuccess: () => done(parentId === null ? 'Rubrique créée' : 'Dossier créé'), onError });
+        } else if (nameRequest.folderId !== null) {
             mutations.rename.mutate({ id: nameRequest.folderId, name }, { onSuccess: () => done('Dossier renommé'), onError });
         }
     };
@@ -216,7 +228,12 @@ export function ExplorerPage() {
         const onError = (error: unknown) => setDialogError(errorText(error));
         const label = ancestors(index, destinationId).map(folderLabel).join(' › ');
 
-        if (pick.kind === 'folder') {
+        if (pick.kind === 'bulk') {
+            bulk.mutate(
+                { action: 'move', ids: [...checked], destinationId, reason: motive },
+                { onSuccess: (result) => { setPick(null); bulkDone(result); }, onError },
+            );
+        } else if (pick.kind === 'folder') {
             mutations.move.mutate(
                 { id: pick.id, destinationId },
                 { onSuccess: () => { setPick(null); open(destinationId); toast({ tone: 'success', title: 'Dossier déplacé', message: label }); }, onError },
@@ -244,6 +261,42 @@ export function ExplorerPage() {
 
                 return dest.accepts_documents ? null : '';
             },
+        });
+    };
+
+    const listed = (query.trim().length >= 2 ? search.data : documents.data) ?? [];
+    const checkedDocs = listed.filter((d) => checked.has(d.id));
+    const bulkCan = {
+        download: checkedDocs.some((d) => d.can.download),
+        move: checkedDocs.some((d) => d.can.move),
+        submit: checkedDocs.some((d) => Boolean(d.can.submit)),
+        delete: checkedDocs.some((d) => Boolean(d.can.delete)),
+    };
+    const onCheck = (ids: number[], on: boolean) =>
+        setChecked((prev) => {
+            const next = new Set(prev);
+            ids.forEach((id) => (on ? next.add(id) : next.delete(id)));
+
+            return next;
+        });
+
+    /** Bilan d'une action groupée : message si tout est passé, détail des documents ignorés sinon. */
+    function bulkDone(result: BulkResult) {
+        setChecked(new Set());
+        if (selected && result.done.some((d) => d.id === selected.id)) setSelected(null);
+        if (result.skipped.length > 0) setBulkResult(result);
+        else toast({ tone: 'success', title: result.message, message: '' });
+    }
+
+    const moveChecked = () => {
+        setDialogError(null);
+        setPick({
+            kind: 'bulk',
+            id: 0,
+            title: `Déplacer ${checkedDocs.length} document${checkedDocs.length > 1 ? 's' : ''}`,
+            text: "Dans le même dossier client ou dans l'Espace Cabinet. Les documents que vous ne pouvez pas déplacer sont ignorés et listés.",
+            reasonRequired: checkedDocs.some((d) => d.can.move && Boolean(d.can.reason_required)),
+            reason: (id) => (index.byId.get(id)!.accepts_documents ? null : ''),
         });
     };
 
@@ -286,7 +339,7 @@ export function ExplorerPage() {
                     <input
                         type="search"
                         value={query}
-                        onChange={(event) => { setQuery(event.target.value); setSelected(null); }}
+                        onChange={(event) => { setQuery(event.target.value); setSelected(null); setChecked(new Set()); }}
                         placeholder={space === 'client' ? 'Rechercher dans le dossier du client' : 'Rechercher dans l\'Espace Cabinet'}
                         aria-label="Rechercher un document"
                         className="h-[38px] w-full rounded-[9px] border border-line bg-white pr-3 pl-[34px] text-[13.5px] placeholder:text-ink-3 focus:border-or focus:shadow-[0_0_0_3px_rgba(201,162,39,0.14)] focus:outline-none"
@@ -333,7 +386,7 @@ export function ExplorerPage() {
                             {clientsQuery.isPending ? (
                                 <p className="px-3 py-6 text-[12.5px] text-ink-3" role="status">Chargement des clients</p>
                             ) : (
-                                <ClientList clients={clients} selectedId={clientId} onSelect={(id) => { setClientId(id); setFolderId(null); setSelected(null); setQuery(''); }} />
+                                <ClientList clients={clients} selectedId={clientId} onSelect={(id) => { setClientId(id); setFolderId(null); setSelected(null); setQuery(''); setChecked(new Set()); }} />
                             )}
                         </section>
                     )}
@@ -360,6 +413,17 @@ export function ExplorerPage() {
 
                     <div className="flex min-h-0 min-w-0 flex-col xl:flex-row">
                         <section aria-label="Contenu du dossier" className="min-h-0 min-w-0 flex-1 overflow-y-auto px-5 pt-4 pb-8">
+                            {checkedDocs.length > 0 && (
+                                <BulkBar
+                                    count={checkedDocs.length}
+                                    can={bulkCan}
+                                    onZip={() => setZipIds(checkedDocs.map((d) => d.id))}
+                                    onMove={moveChecked}
+                                    onSubmit={() => { setBulkError(null); setBulkSubmit(true); }}
+                                    onTrash={() => { setBulkError(null); setBulkTrash(true); }}
+                                    onClear={() => setChecked(new Set())}
+                                />
+                            )}
                             {space === 'client' && !current && !searching ? (
                                 <p className="py-10 text-center text-[13px] text-ink-3" role="status">
                                     {clientsQuery.isPending || tree.isPending ? 'Chargement du dossier du client' : 'Choisissez un client dans la liste.'}
@@ -373,6 +437,8 @@ export function ExplorerPage() {
                                     </div>
                                     {search.data && search.data.length > 0 ? (
                                         <DocumentsTable
+                                            checked={checked}
+                                            onCheck={onCheck}
                                             documents={search.data}
                                             selectedId={selected?.id ?? null}
                                             compact={selected !== null}
@@ -427,6 +493,25 @@ export function ExplorerPage() {
                                             {current?.can.add_folder && (
                                                 <Button size="sm" variant="secondary" onClick={() => onFolderAction(current, 'add')} icon={<FolderPlus aria-hidden="true" className="size-3.5" />}>
                                                     Nouveau dossier
+                                                </Button>
+                                            )}
+                                            {space === 'cabinet' && !current && meta?.can_add_rubric && (
+                                                <Button
+                                                    size="sm"
+                                                    variant="secondary"
+                                                    onClick={() => {
+                                                        setDialogError(null);
+                                                        setNameRequest({
+                                                            mode: 'create',
+                                                            folderId: null,
+                                                            title: 'Nouvelle rubrique',
+                                                            text: "Rubrique de premier niveau de l'Espace Cabinet, visible par toute la compagnie. Elle reçoit des documents et des sous-dossiers.",
+                                                            value: '',
+                                                        });
+                                                    }}
+                                                    icon={<FolderPlus aria-hidden="true" className="size-3.5" />}
+                                                >
+                                                    Nouvelle rubrique
                                                 </Button>
                                             )}
                                             {canUpload && (
@@ -492,7 +577,7 @@ export function ExplorerPage() {
                                         </p>
                                     )}
                                     {documents.data && documents.data.length > 0 && (
-                                        <DocumentsTable documents={documents.data} selectedId={selected?.id ?? null} compact={selected !== null} onSelect={setSelected} onView={setViewing} />
+                                        <DocumentsTable documents={documents.data} checked={checked} onCheck={onCheck} selectedId={selected?.id ?? null} compact={selected !== null} onSelect={setSelected} onView={setViewing} />
                                     )}
                                     {documents.data && documents.data.length === 0 && children.length === 0 && (
                                         <p className={`${card} p-8 text-center text-[13px] text-ink-3`}>Aucun document dans ce dossier pour le moment.</p>
@@ -631,6 +716,44 @@ export function ExplorerPage() {
                 }}
             />
 
+            <ZipDialog ids={zipIds} onClose={() => setZipIds(null)} />
+
+            <BulkTrashDialog
+                count={bulkTrash ? checkedDocs.length : null}
+                reasonRequired={checkedDocs.some((d) => Boolean(d.can.delete) && Boolean(d.can.reason_required))}
+                loading={bulk.isPending}
+                error={bulkError}
+                onClose={() => setBulkTrash(false)}
+                onConfirm={(reason) =>
+                    bulk.mutate(
+                        { action: 'trash', ids: checkedDocs.map((d) => d.id), reason },
+                        { onSuccess: (result) => { setBulkTrash(false); bulkDone(result); }, onError: (error) => setBulkError(errorText(error)) },
+                    )
+                }
+            />
+
+            <ConfirmDialog
+                open={bulkSubmit}
+                title={`Soumettre ${checkedDocs.length} document${checkedDocs.length > 1 ? 's' : ''} à validation ?`}
+                subtitle="Brouillons de la sélection"
+                confirmLabel="Soumettre"
+                loading={bulk.isPending}
+                onConfirm={() =>
+                    bulk.mutate(
+                        { action: 'submit', ids: checkedDocs.map((d) => d.id) },
+                        {
+                            onSuccess: (result) => { setBulkSubmit(false); bulkDone(result); },
+                            onError: (error) => { setBulkSubmit(false); toast({ tone: 'error', title: 'Soumission impossible', message: errorText(error) }); },
+                        },
+                    )
+                }
+                onCancel={() => setBulkSubmit(false)}
+            >
+                Seuls vos brouillons sont soumis ; les valideurs du dossier sont prévenus. Les autres documents sont ignorés et listés.
+            </ConfirmDialog>
+
+            <BulkResultDialog result={bulkResult} onClose={() => setBulkResult(null)} />
+
             <FolderNameDialog
                 request={nameRequest}
                 loading={mutations.create.isPending || mutations.rename.isPending}
@@ -639,7 +762,7 @@ export function ExplorerPage() {
                 onClose={() => setNameRequest(null)}
             />
 
-            <PickFolderDialog request={pick} index={index} loading={mutations.move.isPending || moveDoc.isPending} error={dialogError} onPick={submitPick} onClose={() => setPick(null)} />
+            <PickFolderDialog request={pick} index={index} loading={mutations.move.isPending || moveDoc.isPending || bulk.isPending} error={dialogError} onPick={submitPick} onClose={() => setPick(null)} />
 
             <ConfirmDialog
                 open={toDelete !== null}

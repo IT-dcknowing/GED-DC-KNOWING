@@ -18,6 +18,7 @@ import {
     CategoriesCard,
     DepartmentsCard,
     DepositCard,
+    StorageCard,
     NamingCard,
     NotificationsCard,
 } from "@/features/settings/SettingsSections";
@@ -150,6 +151,7 @@ export function SettingsPage() {
                             <TypesCard data={data} />
                             <NamingCard data={data} />
                             <DepositCard data={data} />
+                            <StorageCard data={data} />
                             <NotificationsCard data={data} />
                             <ArchiveCard data={data} />
                         </>

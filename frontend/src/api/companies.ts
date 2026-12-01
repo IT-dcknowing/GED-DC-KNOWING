@@ -21,6 +21,10 @@ export type Company = {
     is_active: boolean;
     logo_url?: string | null;
     users_count?: number;
+    /** Quota de stockage en Go (étape 2, B4) ; null : illimité. */
+    storage_quota_gb?: number | null;
+    /** Espace utilisé : taille réelle des fichiers, toutes versions comprises. */
+    storage_used_bytes?: number;
     administrators?: CompanyAdministrator[];
     created_at: string | null;
     created_by?: { id: number; name: string } | null;
@@ -38,6 +42,7 @@ export type CompanyPayload = {
     address: string | null;
     phone: string | null;
     email: string | null;
+    storage_quota_gb?: number | null;
 };
 
 /** Règle d'affichage : le serveur applique la même permission (companies.manage). */

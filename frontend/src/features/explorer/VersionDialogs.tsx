@@ -1,12 +1,15 @@
-import { Download, GitBranch, Upload, X } from 'lucide-react';
+import { Download, GitBranch, History, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 
-import { formatSize, versionDownloadUrl, type ExplorerDocument } from '@/api/explorer';
+import { apiErrorMessage } from '@/api/client';
+import { formatSize, versionDownloadUrl, type DocumentVersionItem, type ExplorerDocument } from '@/api/explorer';
 import { FormAlert } from '@/components/form/FormAlert';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
+import { useToast } from '@/components/ui/Toast';
 import { FileBadge } from '@/features/explorer/DocumentsTable';
-import { useDocumentVersions } from '@/features/explorer/useExplorer';
+import { useDocumentVersions, useRestoreVersion } from '@/features/explorer/useExplorer';
+import { serverFieldErrors } from '@/lib/serverErrors';
 import { formatDateTime } from '@/lib/format';
 
 const extensionOf = (name: string) => (name.match(/\.([^.]+)$/)?.[1] ?? '').toLowerCase();
@@ -149,6 +152,8 @@ export function NewVersionDialog({
 /** Historique des versions dans la fiche (lot 3.3) : la plus récente en premier. */
 export function VersionHistory({ document }: { document: ExplorerDocument }) {
     const { data, isLoading, isError } = useDocumentVersions(document.id);
+    const [restoring, setRestoring] = useState<DocumentVersionItem | null>(null);
+    const canRestore = Boolean(document.can.add_version);
 
     return (
         <section aria-label="Historique des versions" className="mx-4 mb-4">
@@ -173,6 +178,17 @@ export function VersionHistory({ document }: { document: ExplorerDocument }) {
                                 {version.current ? ' · version courante' : ''}
                             </span>
                         </span>
+                        {canRestore && !version.current && (
+                            <button
+                                type="button"
+                                onClick={() => setRestoring(version)}
+                                aria-label={`Restaurer la version v${version.number}`}
+                                title={`Restaurer la version v${version.number}`}
+                                className="inline-flex size-[26px] shrink-0 items-center justify-center rounded-[7px] text-ink-3 hover:bg-sable hover:text-or-brun"
+                            >
+                                <History aria-hidden="true" className="size-3.5" />
+                            </button>
+                        )}
                         {document.can.download && (
                             <a
                                 href={versionDownloadUrl(document.id, version.id)}
@@ -186,6 +202,74 @@ export function VersionHistory({ document }: { document: ExplorerDocument }) {
                     </li>
                 ))}
             </ol>
+            <RestoreVersionDialog document={document} version={restoring} onClose={() => setRestoring(null)} />
         </section>
+    );
+}
+
+/**
+ * Restauration d'une ancienne version (étape 2, décision B3) : elle devient une nouvelle version,
+ * l'historique reste intact. Commentaire facultatif, ajouté à la note automatique.
+ */
+function RestoreVersionDialog({ document, version, onClose }: { document: ExplorerDocument; version: DocumentVersionItem | null; onClose: () => void }) {
+    const toast = useToast();
+    const restore = useRestoreVersion();
+    const [comment, setComment] = useState('');
+    const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        setComment('');
+        setError(null);
+    }, [version]);
+
+    const submit = () =>
+        version &&
+        restore.mutate(
+            { id: document.id, versionId: version.id, comment },
+            {
+                onSuccess: (result) => {
+                    toast({ tone: 'success', title: result.message, message: result.document.name });
+                    onClose();
+                },
+                onError: (failure) => {
+                    const fields = serverFieldErrors(failure);
+                    setError(fields ? Object.values(fields)[0]! : apiErrorMessage(failure));
+                },
+            },
+        );
+
+    return (
+        <Modal
+            open={version !== null}
+            onClose={onClose}
+            icon={History}
+            title={`Restaurer la version v${version?.number ?? ''}`}
+            subtitle={document.name}
+            footer={
+                <>
+                    <Button variant="secondary" onClick={onClose} disabled={restore.isPending}>
+                        Annuler
+                    </Button>
+                    <Button onClick={submit} loading={restore.isPending} data-autofocus>
+                        Restaurer
+                    </Button>
+                </>
+            }
+        >
+            {error && <FormAlert tone="error">{error}</FormAlert>}
+            <p className="text-[13.5px] leading-relaxed text-ink-2">
+                Le contenu de la version v{version?.number} devient une nouvelle version ; les versions existantes restent dans l'historique. Un document validé ou rejeté repasse en attente de validation.
+            </p>
+            <label className="mt-3 block">
+                <span className="mb-[5px] block text-xs font-semibold text-ink-2">Commentaire (facultatif)</span>
+                <textarea
+                    value={comment}
+                    maxLength={300}
+                    onChange={(event) => setComment(event.target.value)}
+                    placeholder="ex. Retour au relevé initial après erreur de dépôt"
+                    className="min-h-[64px] w-full rounded-[9px] border border-line bg-white px-3 py-2 text-[13.5px] placeholder:text-ink-3 focus:border-or focus:outline-none"
+                />
+            </label>
+        </Modal>
     );
 }

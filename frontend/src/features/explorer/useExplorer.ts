@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import {
     addVersion,
+    bulkAction,
     createFolder,
     deleteFolder,
     deleteDocument,
@@ -16,7 +17,9 @@ import {
     moveFolder,
     renameFolder,
     restoreDocument,
+    restoreVersion,
     updateDocumentMetadata,
+    type BulkAction,
     type DepositPayload,
     type MetadataPayload,
     type Space,
@@ -95,7 +98,7 @@ export function useFolderMutations() {
     const invalidate = useInvalidate();
 
     return {
-        create: useMutation({ mutationFn: ({ parentId, name }: { parentId: number; name: string }) => createFolder(parentId, name), onSuccess: invalidate }),
+        create: useMutation({ mutationFn: ({ parentId, name }: { parentId: number | null; name: string }) => createFolder(parentId, name), onSuccess: invalidate }),
         rename: useMutation({ mutationFn: ({ id, name }: { id: number; name: string }) => renameFolder(id, name), onSuccess: invalidate }),
         move: useMutation({ mutationFn: ({ id, destinationId }: { id: number; destinationId: number }) => moveFolder(id, destinationId), onSuccess: invalidate }),
         remove: useMutation({ mutationFn: (id: number) => deleteFolder(id), onSuccess: invalidate }),
@@ -128,4 +131,25 @@ export function useAddVersion() {
     const invalidate = useInvalidate();
 
     return useMutation({ mutationFn: ({ id, file, note }: { id: number; file: File; note: string }) => addVersion(id, file, note), onSuccess: invalidate });
+}
+
+/** Restauration d'une ancienne version (étape 2, B3). */
+export function useRestoreVersion() {
+    const invalidate = useInvalidate();
+
+    return useMutation({
+        mutationFn: ({ id, versionId, comment }: { id: number; versionId: number; comment: string }) => restoreVersion(id, versionId, comment),
+        onSuccess: invalidate,
+    });
+}
+
+/** Actions groupées de la barre de sélection (étape 2, B1). */
+export function useBulkAction() {
+    const invalidate = useInvalidate();
+
+    return useMutation({
+        mutationFn: ({ action, ids, destinationId, reason }: { action: BulkAction; ids: number[]; destinationId?: number; reason?: string }) =>
+            bulkAction(action, ids, { destination_id: destinationId, reason }),
+        onSuccess: invalidate,
+    });
 }

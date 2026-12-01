@@ -37,6 +37,8 @@ export type SettingsOverview = {
     naming: { pattern: string; rules: string };
     deposit: { max_cap_mb: number; max_files: number; allowed: string[]; refused: string[]; antivirus: string };
     departments: { id: number; code: string; name: string; manager: string | null; clients: number }[];
+    /** Quota de stockage (étape 2, B4) : espace utilisé en clair et quota fixé par la plateforme (null : illimité). */
+    storage: { used_bytes: number; quota_bytes: number | null; percent: number | null; alert_percent: number };
 };
 
 export const MAX_MB_CHOICES = [25, 50, 100, 200, 500];

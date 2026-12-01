@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, Bell, Calendar, CircleCheck, CircleX, Info, LockOpen, Stamp, type LucideIcon } from 'lucide-react';
+import { Archive, Bell, Calendar, CircleCheck, CircleX, HardDrive, Info, LockOpen, Stamp, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { listNotifications, readAllNotifications, readNotification, type AppNotification } from '@/api/header';
 import { formatDateTime } from '@/lib/format';
 
-const ICONS: Record<string, LucideIcon> = { stamp: Stamp, 'circle-check': CircleCheck, 'circle-x': CircleX, archive: Archive, 'lock-open': LockOpen, calendar: Calendar };
+const ICONS: Record<string, LucideIcon> = { stamp: Stamp, 'circle-check': CircleCheck, 'circle-x': CircleX, archive: Archive, 'lock-open': LockOpen, calendar: Calendar, 'hard-drive': HardDrive };
 const TONES: Record<string, string> = { 'circle-check': 'bg-ok-bg text-ok', 'circle-x': 'bg-danger-bg text-danger' };
 
 /**

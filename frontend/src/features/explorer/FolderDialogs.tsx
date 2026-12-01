@@ -8,7 +8,8 @@ import { Modal } from '@/components/ui/Modal';
 import type { TreeIndex } from '@/features/explorer/tree';
 import { flatten } from '@/features/explorer/tree';
 
-export type NameRequest = { mode: 'create' | 'rename'; folderId: number; title: string; text: string; value: string };
+/** folderId null en création : rubrique de premier niveau de l'Espace Cabinet. */
+export type NameRequest = { mode: 'create' | 'rename'; folderId: number | null; title: string; text: string; value: string };
 
 /** Nom d'un nouveau dossier ou nouveau nom (maquette : petite fenêtre « Nouveau sous-dossier »). */
 export function FolderNameDialog({

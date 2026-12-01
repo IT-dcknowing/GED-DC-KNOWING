@@ -37,6 +37,8 @@ export function DocumentsTable({
     onSelect,
     onView,
     compact = false,
+    checked,
+    onCheck,
 }: {
     documents: ExplorerDocument[];
     selectedId: number | null;
@@ -45,15 +47,37 @@ export function DocumentsTable({
     onView: (doc: ExplorerDocument) => void;
     /** Fiche ouverte à côté : seuls le nom et les actions restent affichés. */
     compact?: boolean;
+    /** Sélection multiple (étape 2, B1) : documents cochés et changement de sélection. */
+    checked?: Set<number>;
+    onCheck?: (ids: number[], on: boolean) => void;
 }) {
+    const selectable = checked !== undefined && onCheck !== undefined;
+    const allChecked = selectable && documents.length > 0 && documents.every((d) => checked.has(d.id));
+    const someChecked = selectable && documents.some((d) => checked.has(d.id));
     // Classes écrites en entier : Tailwind ne génère que les classes présentes telles quelles dans le code.
     const COLUMNS: Record<string, string> = { md: 'hidden md:table-cell', lg: 'hidden lg:table-cell', xl: 'hidden xl:table-cell' };
     const col = (breakpoint: 'md' | 'lg' | 'xl') => (compact ? 'hidden' : COLUMNS[breakpoint]!);
     return (
-        <div className="overflow-x-auto rounded-xl border border-line-soft bg-white">
+        // « relative » : le libellé masqué (sr-only, en position absolue) reste dans le cadre défilant
+        // au lieu d'élargir toute la page quand le tableau est plus large que sa colonne.
+        <div className="relative overflow-x-auto rounded-xl border border-line-soft bg-white">
             <table className="w-full border-collapse text-[13px]">
                 <thead>
                     <tr>
+                        {selectable && (
+                            <th scope="col" className={`${th} w-[36px] pr-0`}>
+                                <input
+                                    type="checkbox"
+                                    aria-label="Sélectionner tous les documents affichés"
+                                    checked={allChecked}
+                                    ref={(el) => {
+                                        if (el) el.indeterminate = someChecked && !allChecked;
+                                    }}
+                                    onChange={(event) => onCheck(documents.map((d) => d.id), event.target.checked)}
+                                    className="size-[15px] cursor-pointer accent-or"
+                                />
+                            </th>
+                        )}
                         <th scope="col" className={th}>Nom</th>
                         {folderLabels && <th scope="col" className={`${th} ${col('lg')}`}>Dossier</th>}
                         <th scope="col" className={`${th} ${col('md')}`}>Date</th>
@@ -70,8 +94,19 @@ export function DocumentsTable({
                             aria-selected={doc.id === selectedId}
                             onClick={() => onSelect(doc)}
                             onDoubleClick={() => onView(doc)}
-                            className={`cursor-pointer border-b border-line-soft last:border-b-0 ${doc.id === selectedId ? 'bg-sable' : 'hover:bg-sable/40'}`}
+                            className={`cursor-pointer border-b border-line-soft last:border-b-0 ${doc.id === selectedId || checked?.has(doc.id) ? 'bg-sable' : 'hover:bg-sable/40'}`}
                         >
+                            {selectable && (
+                                <td className="w-[36px] py-2 pr-0 pl-3" onClick={(event) => event.stopPropagation()}>
+                                    <input
+                                        type="checkbox"
+                                        aria-label={`Sélectionner ${doc.name}`}
+                                        checked={checked.has(doc.id)}
+                                        onChange={(event) => onCheck([doc.id], event.target.checked)}
+                                        className="size-[15px] cursor-pointer accent-or"
+                                    />
+                                </td>
+                            )}
                             <td className="max-w-[360px] px-3 py-2">
                                 <span className="flex min-w-0 items-center gap-2">
                                     <FileBadge extension={doc.file?.extension ?? 'pdf'} />

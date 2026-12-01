@@ -5,6 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchCurrentUser, type CurrentUser } from '@/api/auth';
 import {
     addVersion,
+    bulkAction,
+    checkZip,
+    createFolder,
+    restoreVersion,
     updateDocumentMetadata,
     deleteDocument,
     depositDocuments,
@@ -42,6 +46,10 @@ vi.mock('@/api/explorer', async (importOriginal) => ({
     listVersions: vi.fn(),
     addVersion: vi.fn(),
     updateDocumentMetadata: vi.fn(),
+    bulkAction: vi.fn(),
+    checkZip: vi.fn(),
+    createFolder: vi.fn(),
+    restoreVersion: vi.fn(),
 }));
 
 const LAZY = { timeout: 10000 };
@@ -127,6 +135,10 @@ beforeEach(() => {
     ]);
     vi.mocked(addVersion).mockReset();
     vi.mocked(updateDocumentMetadata).mockReset();
+    vi.mocked(bulkAction).mockReset();
+    vi.mocked(createFolder).mockReset().mockResolvedValue();
+    vi.mocked(checkZip).mockReset();
+    vi.mocked(restoreVersion).mockReset();
 });
 
 describe('Explorateur documentaire', () => {
@@ -278,5 +290,111 @@ describe('Explorateur documentaire', () => {
         expect(within(confirm).getByRole('button', { name: 'Supprimer' })).toBeDisabled();
         await user.type(within(confirm).getByRole('textbox'), 'Doublon validé par erreur');
         expect(within(confirm).getByRole('button', { name: 'Supprimer' })).toBeEnabled();
+    }, 30000);
+});
+
+describe('Explorateur : actions groupées et restauration (étape 2)', () => {
+    const DOC2: ExplorerDocument = { ...DOC, id: 12, name: '2026-03-20_CLI-0042_FACT-ACH_MTN-CI_Forfait-mars.pdf', label: 'Forfait mars', tiers: 'MTN CI' };
+
+    async function openAchats() {
+        const user = userEvent.setup();
+        vi.mocked(listDocuments).mockResolvedValue([DOC, DOC2]);
+        renderApp(PATH);
+        const tree = await screen.findByRole('tree', { name: 'Arborescence' }, LAZY);
+        await user.click(within(tree).getByRole('button', { name: '01 Achats' }));
+        await screen.findByRole('button', { name: DOC2.name });
+
+        return user;
+    }
+
+    it('affiche la barre de sélection et liste les documents ignorés après une corbeille groupée', async () => {
+        vi.mocked(bulkAction).mockResolvedValue({
+            done: [{ id: 11, name: DOC.name }],
+            skipped: [{ id: 12, name: DOC2.name, reason: 'Document validé : un motif de 10 caractères au moins est obligatoire.' }],
+            message: '1 document(s) placé(s) dans la corbeille, 1 ignoré(s).',
+        });
+        const user = await openAchats();
+
+        await user.click(screen.getByRole('checkbox', { name: 'Sélectionner tous les documents affichés' }));
+        const bar = screen.getByRole('toolbar', { name: 'Actions sur la sélection' });
+        expect(within(bar).getByText('2 éléments sélectionnés')).toBeInTheDocument();
+        expect(within(bar).getByRole('button', { name: 'Télécharger' })).toBeInTheDocument();
+        expect(within(bar).getByRole('button', { name: 'Déplacer' })).toBeInTheDocument();
+        expect(within(bar).queryByRole('button', { name: 'Soumettre' })).not.toBeInTheDocument();
+
+        await user.click(within(bar).getByRole('button', { name: 'Supprimer' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Supprimer 2 documents ?' });
+        await user.click(within(dialog).getByRole('button', { name: 'Supprimer tout' }));
+
+        await waitFor(() => expect(bulkAction).toHaveBeenCalledWith('trash', [11, 12], { destination_id: undefined, reason: '' }));
+        const result = await screen.findByRole('dialog', { name: '1 document(s) placé(s) dans la corbeille, 1 ignoré(s).' });
+        expect(within(result).getByText('Document validé : un motif de 10 caractères au moins est obligatoire.')).toBeInTheDocument();
+        expect(screen.queryByRole('toolbar', { name: 'Actions sur la sélection' })).not.toBeInTheDocument();
+    }, 30000);
+
+    it('prépare le ZIP et propose le téléchargement des documents retenus', async () => {
+        vi.mocked(checkZip).mockResolvedValue({ count: 1, total_bytes: 120000, ids: [11], skipped: [{ id: 12, name: DOC2.name, reason: 'Fichier introuvable.' }] });
+        const user = await openAchats();
+
+        await user.click(screen.getByRole('checkbox', { name: `Sélectionner ${DOC.name}` }));
+        await user.click(screen.getByRole('checkbox', { name: `Sélectionner ${DOC2.name}` }));
+        await user.click(within(screen.getByRole('toolbar', { name: 'Actions sur la sélection' })).getByRole('button', { name: 'Télécharger' }));
+
+        const dialog = await screen.findByRole('dialog', { name: 'Télécharger la sélection' });
+        expect(await within(dialog).findByText('1 document')).toBeInTheDocument();
+        expect(within(dialog).getByText('Fichier introuvable.')).toBeInTheDocument();
+        expect(within(dialog).getByRole('link', { name: 'Télécharger le ZIP' })).toHaveAttribute('href', '/api/v1/documents/bulk/zip?ids=11');
+        expect(checkZip).toHaveBeenCalledWith([11, 12]);
+    }, 30000);
+
+    it("restaure une ancienne version depuis l'historique de la fiche", async () => {
+        vi.mocked(listVersions).mockResolvedValue([
+            { id: 22, number: 2, name: DOC.name, original_name: 'scan.pdf', extension: 'pdf', size_bytes: 130000, note: 'Correction du montant', uploader: 'Awa Koné', created_at: '2026-04-05T10:00:00+00:00', current: true },
+            { id: 21, number: 1, name: DOC.name, original_name: 'scan.pdf', extension: 'pdf', size_bytes: 120000, note: null, uploader: 'Awa Koné', created_at: '2026-04-02T10:00:00+00:00', current: false },
+        ]);
+        vi.mocked(restoreVersion).mockResolvedValue({ document: { ...DOC, versions_count: 3 }, message: 'Version 1 restaurée en version 3.' });
+        const user = userEvent.setup();
+        vi.mocked(listDocuments).mockResolvedValue([{ ...DOC, can: { ...DOC.can, add_version: true } }]);
+        renderApp(PATH);
+        const tree = await screen.findByRole('tree', { name: 'Arborescence' }, LAZY);
+        await user.click(within(tree).getByRole('button', { name: '01 Achats' }));
+        await user.click(await screen.findByRole('button', { name: DOC.name }));
+
+        const sheet = screen.getByRole('complementary', { name: 'Fiche du document' });
+        expect(within(sheet).queryByRole('button', { name: 'Restaurer la version v2' })).not.toBeInTheDocument();
+        await user.click(await within(sheet).findByRole('button', { name: 'Restaurer la version v1' }));
+
+        const dialog = await screen.findByRole('dialog', { name: 'Restaurer la version v1' });
+        await user.type(within(dialog).getByRole('textbox'), 'Retour au relevé initial');
+        await user.click(within(dialog).getByRole('button', { name: 'Restaurer' }));
+
+        await waitFor(() => expect(restoreVersion).toHaveBeenCalledWith(11, 21, 'Retour au relevé initial'));
+        expect(await screen.findByText('Version 1 restaurée en version 3.')).toBeInTheDocument();
+    }, 30000);
+});
+
+describe('Explorateur : nouvelle rubrique de l\'Espace Cabinet (D1)', () => {
+    it('crée une rubrique de premier niveau depuis la racine de l\'Espace Cabinet', async () => {
+        const CABINET: ExplorerFolder[] = [
+            f(30, null, 'Direction', { kind: 'space', code: '01', restricted: true }),
+            f(31, null, 'Finance cabinet', { kind: 'space', code: '03' }),
+        ];
+        vi.mocked(fetchTree).mockImplementation(async (space) =>
+            space === 'cabinet'
+                ? { folders: CABINET, meta: { max_level: 3, can_upload: true, can_manage_folders: true, can_add_rubric: true } }
+                : { folders: TREE, meta: { max_level: 4, can_upload: true, can_manage_folders: true } },
+        );
+        const user = userEvent.setup();
+        renderApp(PATH);
+
+        await user.click(await screen.findByRole('tab', { name: 'Espace Cabinet' }, LAZY));
+        await user.click(await screen.findByRole('button', { name: 'Nouvelle rubrique' }));
+
+        const dialog = await screen.findByRole('dialog', { name: 'Nouvelle rubrique' });
+        await user.type(within(dialog).getByRole('textbox'), 'Juridique cabinet');
+        await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
+
+        await waitFor(() => expect(createFolder).toHaveBeenCalledWith(null, 'Juridique cabinet'));
+        expect(await screen.findByText('Rubrique créée')).toBeInTheDocument();
     }, 30000);
 });

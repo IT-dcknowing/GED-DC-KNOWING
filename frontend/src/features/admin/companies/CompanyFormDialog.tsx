@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
-import { Building, FileText, Hash, Landmark, Mail, MapPin, Phone, Save } from 'lucide-react';
+import { Building, FileText, HardDrive, Hash, Landmark, Mail, MapPin, Phone, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -22,11 +22,13 @@ const schema = z.object({
     address: z.string().trim().max(255, 'Adresse trop longue (255 caractères maximum).'),
     phone: z.string().trim().max(40, 'Téléphone trop long (40 caractères maximum).'),
     email: z.union([z.literal(''), z.string().trim().pipe(z.email('Cette adresse e-mail n’est pas valide.'))]),
+    // Quota de stockage en Go (décision B4) : vide pour illimité.
+    storage_quota_gb: z.string().trim().regex(/^(|[1-9][0-9]{0,4})$/, 'Saisissez un nombre entier de Go (1 à 99 999), ou laissez vide pour illimité.'),
 });
 
 type FormValues = z.infer<typeof schema>;
 
-const FIELDS = ['code', 'name', 'rccm', 'dfe', 'address', 'phone', 'email'] as const;
+const FIELDS = ['code', 'name', 'rccm', 'dfe', 'address', 'phone', 'email', 'storage_quota_gb'] as const;
 
 type CompanyFormDialogProps = {
     /** undefined : fenêtre fermée ; null : création ; compagnie : modification. */
@@ -69,6 +71,7 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
             address: editing?.address ?? '',
             phone: editing?.phone ?? '',
             email: editing?.email ?? '',
+            storage_quota_gb: editing?.storage_quota_gb ? String(editing.storage_quota_gb) : '',
         });
     }, [open, editing, reset]);
 
@@ -89,6 +92,7 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
             address: blankToNull(values.address),
             phone: blankToNull(values.phone),
             email: blankToNull(values.email),
+            storage_quota_gb: values.storage_quota_gb === '' ? null : Number(values.storage_quota_gb),
         };
         const onError = (error: unknown) => setServerError(applyServerErrors(error, setError, FIELDS));
 
@@ -153,6 +157,20 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
                 <div className="grid gap-x-3 sm:grid-cols-2">
                     <IconInput label="Téléphone" icon={Phone} error={errors.phone?.message} {...register('phone')} />
                     <IconInput label="E-mail" icon={Mail} type="email" error={errors.email?.message} {...register('email')} />
+                </div>
+
+                <div className="grid gap-x-3 sm:grid-cols-2">
+                    <IconInput
+                        label="Quota de stockage (Go)"
+                        icon={HardDrive}
+                        inputMode="numeric"
+                        placeholder="Vide : illimité"
+                        error={errors.storage_quota_gb?.message}
+                        {...register('storage_quota_gb')}
+                    />
+                    <p className="mt-[22px] text-[12px] leading-snug text-ink-3">
+                        Taille réelle des fichiers, toutes versions et corbeille comprises. Au-delà, les dépôts sont refusés ; les Responsables GED sont prévenus à 80 %.
+                    </p>
                 </div>
             </form>
 

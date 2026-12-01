@@ -52,6 +52,7 @@ const OVERVIEW: SettingsOverview = {
     naming: { pattern: 'AAAA-MM-JJ_PROPRIETAIRE_TYPE_TIERS_LIBELLE.ext', rules: 'Règles.' },
     deposit: { max_cap_mb: 500, max_files: 20, allowed: ['PDF', 'DOCX'], refused: ['EXE', 'ZIP'], antivirus: 'Non analysé en local.' },
     departments: [{ id: 1, code: 'DEP-01', name: 'Comptabilité', manager: 'Awa Koné', clients: 3 }],
+    storage: { used_bytes: 858993459, quota_bytes: 1073741824, percent: 80, alert_percent: 80 },
 };
 
 const PATH = '/parametres';

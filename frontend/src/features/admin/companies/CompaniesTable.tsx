@@ -1,6 +1,7 @@
 import { Pencil, Power, PowerOff, UserPlus } from 'lucide-react';
 
 import type { Company } from '@/api/companies';
+import { formatSize } from '@/api/explorer';
 import { Badge } from '@/components/ui/Badge';
 
 type CompaniesTableProps = {
@@ -26,6 +27,7 @@ export function CompaniesTable({ companies, onEdit, onAddAdministrator, onToggle
                         <th scope="col" className={headerClass}>Compagnie</th>
                         <th scope="col" className={headerClass}>Administrateurs</th>
                         <th scope="col" className={`${headerClass} text-right`}>Comptes</th>
+                        <th scope="col" className={`${headerClass} text-right`}>Stockage</th>
                         <th scope="col" className={headerClass}>Statut</th>
                         <th scope="col" className={`${headerClass} text-right`}>Actions</th>
                     </tr>
@@ -61,6 +63,10 @@ export function CompaniesTable({ companies, onEdit, onAddAdministrator, onToggle
                                     )}
                                 </td>
                                 <td className="px-3 py-2.5 text-right align-top text-[12.5px] text-ink-2 tabular-nums">{company.users_count ?? 0}</td>
+                                <td className="px-3 py-2.5 text-right align-top text-[12.5px] whitespace-nowrap text-ink-2 tabular-nums">
+                                    {formatSize(company.storage_used_bytes ?? 0)}
+                                    <span className="block text-[11.5px] text-ink-3">{company.storage_quota_gb ? `sur ${company.storage_quota_gb} Go` : 'illimité'}</span>
+                                </td>
                                 <td className="px-3 py-2.5 align-top">
                                     {company.is_active ? <Badge tone="green">Active</Badge> : <Badge tone="grey">Désactivée</Badge>}
                                 </td>

@@ -27,7 +27,8 @@ export type ExplorerFolder = {
     can: { add_folder: boolean; rename: boolean; move: boolean; delete: boolean };
 };
 
-export type TreeMeta = { max_level: number; can_upload: boolean; can_manage_folders: boolean };
+/** can_add_rubric : nouvelle rubrique de premier niveau dans l'Espace Cabinet (décision D1). */
+export type TreeMeta = { max_level: number; can_upload: boolean; can_manage_folders: boolean; can_add_rubric?: boolean };
 
 export type DocumentTypeOption = {
     id: number;
@@ -183,6 +184,46 @@ export async function updateDocumentMetadata(id: number, payload: MetadataPayloa
     return data.data;
 }
 
+/** Restauration d'une ancienne version en nouvelle version (étape 2, B3). */
+export async function restoreVersion(id: number, versionId: number, comment: string): Promise<{ document: ExplorerDocument; message: string }> {
+    const { data } = await api.post<{ data: ExplorerDocument; message: string }>(`/documents/${id}/versions/${versionId}/restore`, {
+        comment: comment.trim() || null,
+    });
+
+    return { document: data.data, message: data.message };
+}
+
+/** Résultat d'une action groupée (étape 2, B1) : documents traités et documents ignorés avec leur motif. */
+export type BulkResult = {
+    done: { id: number; name: string }[];
+    skipped: { id: number; name: string | null; reason: string }[];
+    message: string;
+};
+
+export type BulkAction = 'trash' | 'move' | 'submit';
+
+export async function bulkAction(action: BulkAction, ids: number[], extra: { destination_id?: number; reason?: string } = {}): Promise<BulkResult> {
+    const { data } = await api.post<BulkResult>(`/documents/bulk/${action}`, {
+        ids,
+        destination_id: extra.destination_id,
+        reason: extra.reason?.trim() || undefined,
+    });
+
+    return data;
+}
+
+/** Préparation du ZIP (B2) : documents retenus, taille totale, documents écartés. */
+export type ZipPlan = { count: number; total_bytes: number; skipped: BulkResult['skipped']; ids: number[] };
+
+export async function checkZip(ids: number[]): Promise<ZipPlan> {
+    const { data } = await api.post<ZipPlan>('/documents/bulk/zip-check', { ids });
+
+    return data;
+}
+
+/** Téléchargement natif du ZIP par le navigateur (flux, sans chargement en mémoire). */
+export const zipUrl = (ids: number[]) => `/api/v1/documents/bulk/zip?ids=${ids.join(',')}`;
+
 export async function deleteDocument(id: number, reason: string): Promise<void> {
     await api.delete(`/documents/${id}`, { data: { reason: reason.trim() || null } });
 }
@@ -201,8 +242,9 @@ export async function listTrash(space: Space, clientId: number | null): Promise<
     return data.data;
 }
 
-export async function createFolder(parentId: number, name: string): Promise<void> {
-    await api.post('/folders', { parent_id: parentId, name });
+/** parentId null : rubrique de premier niveau de l'Espace Cabinet (décision D1). */
+export async function createFolder(parentId: number | null, name: string): Promise<void> {
+    await api.post('/folders', parentId === null ? { space: 'cabinet', name } : { parent_id: parentId, name });
 }
 
 export async function renameFolder(id: number, name: string): Promise<void> {
@@ -223,9 +265,11 @@ export const downloadUrl = (id: number) => `/api/v1/documents/${id}/download`;
 export const versionDownloadUrl = (id: number, versionId: number) => `/api/v1/documents/${id}/versions/${versionId}/download`;
 
 export function formatSize(bytes: number): string {
+    if (bytes <= 0) return '0 Ko';
     if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} Ko`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} Mo`;
 
-    return `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} Mo`;
+    return `${(bytes / 1024 / 1024 / 1024).toFixed(1).replace('.', ',')} Go`;
 }
 
 export function formatAmount(amount: number | null): string {

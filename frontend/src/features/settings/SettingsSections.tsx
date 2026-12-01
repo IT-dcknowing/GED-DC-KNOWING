@@ -1,9 +1,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Archive, ArrowRight, Bell, Briefcase, ClipboardList, KeyRound, Pencil, Upload } from 'lucide-react';
+import { Archive, ArrowRight, Bell, Briefcase, ClipboardList, HardDrive, KeyRound, Pencil, Upload } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 
 import { apiErrorMessage } from '@/api/client';
+import { formatSize } from '@/api/explorer';
 import {
     ARCHIVE_DELAY_CHOICES,
     computeName,
@@ -37,6 +38,44 @@ function useSaveSettings() {
             toast({ tone: 'success', title: 'Paramètres enregistrés' });
         },
     });
+}
+
+/**
+ * Espace de stockage (étape 2, décision B4) : espace utilisé (taille réelle des fichiers, toutes
+ * versions et corbeille comprises) et quota fixé par le Super Administrateur de la plateforme.
+ */
+export function StorageCard({ data }: { data: SettingsOverview }) {
+    const { used_bytes: used, quota_bytes: quota, percent, alert_percent: alert } = data.storage;
+    const high = percent !== null && percent >= alert;
+
+    return (
+        <SettingsCard icon={HardDrive} title="Espace de stockage">
+            <SettingRow title="Espace utilisé" hint="Taille réelle des fichiers, toutes versions et corbeille comprises">
+                <b className="text-[13px] font-semibold whitespace-nowrap text-ink tabular-nums">{formatSize(used)}</b>
+            </SettingRow>
+            <SettingRow title="Quota de la compagnie" hint="Fixé par le Super Administrateur de la plateforme">
+                <b className="text-[13px] font-semibold whitespace-nowrap text-ink tabular-nums">{quota === null ? 'Illimité' : formatSize(quota)}</b>
+            </SettingRow>
+            {quota !== null && percent !== null && (
+                <div className="pt-3">
+                    <div
+                        role="meter"
+                        aria-label="Part du quota utilisée"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={percent}
+                        className="h-2 overflow-hidden rounded-full bg-[#f1ede2]"
+                    >
+                        <div className={`h-full rounded-full ${high ? 'bg-danger' : 'bg-or'}`} style={{ width: `${Math.max(percent, 1)}%` }} />
+                    </div>
+                    <p className={`mt-1.5 text-[12px] ${high ? 'font-semibold text-danger' : 'text-ink-3'}`}>
+                        {percent} % du quota utilisé.{' '}
+                        {high ? 'Au-delà du quota, les dépôts et les nouvelles versions sont refusés.' : `Les Responsables GED sont prévenus à ${alert} %.`}
+                    </p>
+                </div>
+            )}
+        </SettingsCard>
+    );
 }
 
 /** Paramètres de dépôt (S3) : taille maximale et dépôt multiple ; formats en lecture seule. */
