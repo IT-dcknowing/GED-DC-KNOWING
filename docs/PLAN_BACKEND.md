@@ -546,6 +546,26 @@ Développé le 27/11/2026. Décisions Q-10, MAN-05 et E1 à E4 : voir `docs/DECI
 - **Données :** base locale sauvegardée dans `storage/backups/ged-dc-knowing_avant_etape2_2026-12-01.sql`.
 - **Tests :** 15 tests backend (actions groupées, ZIP, restauration, quota, rubriques), 4 tests frontend ; dossier Postman « ACTIONS GROUPÉES, RESTAURATION ET QUOTA » de 36 requêtes.
 
+### Étape 3 de la feuille de route de l'audit : traitements en arrière-plan (1er/12/2026, À valider)
+
+- **Décisions T1 à T6** (voir `docs/DECISIONS.md`) ; procédure complète dans `docs/conception/TRAITEMENTS_DOCUMENTS.md`.
+- **Antivirus (T1) :** ClamAV en flux (INSTREAM) au dépôt, à chaque nouvelle version ; fichier infecté refusé et journalisé (`document.virus_detected`) ; service indisponible : « Non analysé », réanalyse en arrière-plan ; fichier infecté découvert plus tard : bloqué (affichage, téléchargement, ZIP, restauration), retiré de l'index, Responsables GED prévenus.
+- **File de traitements :** tâche `ProcessDocumentVersion` après chaque dépôt, nouvelle version ou restauration (identifiant seul dans la file) ; commande `ged:documents-process [--all] [--sync]` planifiée toutes les 30 minutes.
+- **Texte et recherche (T3, T5) :** texte des PDF lu en mémoire (smalot/pdfparser), OCR des images en flux (Tesseract), OCR des PDF scannés et aperçu PDF des fichiers Office via le seul dossier en mémoire vive (T2) ; texte stocké chiffré ; index de mots chiffrés (table `document_search_tokens`) utilisé par la recherche globale (« trouvé dans le contenu ») et la recherche de l'Explorateur.
+- **Valeurs proposées (T4) :** date, tiers, montant détectés par règles locales, affichés dans la fiche avec « Appliquer » (`document.suggestions_applied`).
+- **Rotation des clés :** `ged:keys-rotate` couvre aussi les aperçus et les textes extraits.
+- **Données :** migration `2026_12_01_140000` ; dépendance `smalot/pdfparser`. Base locale sauvegardée dans `storage/backups/ged-dc-knowing_avant_etape3_2026-12-01.sql` ; 34 versions locales traitées (4 indexées ; les autres sans texte exploitable sans OCR).
+- **Tests :** 11 tests backend (antivirus simulé, texte chiffré, index, recherche, OCR et LibreOffice simulés, dossier en mémoire, rotation, valeurs proposées), 2 tests frontend ; dossier Postman « TRAITEMENTS DES DOCUMENTS » de 8 requêtes.
+- **Outils :** ClamAV, Tesseract, pdftoppm et LibreOffice non installés sur le poste local : vérification réelle au lot 7.1.
+
+### Optimisation des performances (1er/12/2026, À valider)
+
+- **Mesures** de chaque écran (nombre de requêtes SQL, durée en processus et à travers le serveur) et des enregistrements ; détail et recommandations dans `docs/conception/PERFORMANCE.md`.
+- **Backend :** journal d'audit sans relecture de la structure de la table à chaque écriture (environ −450 ms par action journalisée) ; droits calculés une fois par requête (`App\Support\AccessCache`) et listes sans requête par ligne (Explorateur, Validations, Corbeille, Dossiers permanents) ; session réécrite seulement si elle change (`LazyDatabaseSessionHandler`) ; une transaction par requête d'écriture (`SingleTransactionWrites`) ; tâche de traitement insérée dans la transaction pour une file en base ; index `audit_logs(company_id, occurred_at)` (migration `2026_12_01_160000`).
+- **Frontend :** recherche de l'Explorateur envoyée après la saisie ; données fraîches 30 s, marquées périmées après toute modification.
+- **Tests :** 7 tests de performance (budget de requêtes par écran, session, transaction unique).
+- **Reste à décider :** réglages de l'environnement local (MySQL de Laragon, cache, serveur web) et de production (lot 7.1), listés dans la note.
+
 ### Lot 6.4 : Alertes d'échéances CGA (optionnel, Bloqué)
 
 - Échéances du 31/01, du 30/04 et du 30/06 (ARB-09).
@@ -559,7 +579,8 @@ Développé le 27/11/2026. Décisions Q-10, MAN-05 et E1 à E4 : voir `docs/DECI
 
 - Hébergement, HTTPS, configuration de production, serveur d'envoi des e-mails.
 - Sauvegardes et tests de restauration.
-- Antivirus.
+- Antivirus, OCR et conversion Office : installer ClamAV, Tesseract, poppler et LibreOffice, dossier en mémoire vive, processus de traitement supervisé (voir `docs/conception/TRAITEMENTS_DOCUMENTS.md`).
+- Performances de production : PHP-FPM, OPcache, `php artisan optimize`, Redis pour le cache et la file, réglages MySQL (voir `docs/conception/PERFORMANCE.md`).
 - Secrets du chiffrement des documents dans un coffre (clés hors du serveur, sauvegarde séparée), dossier temporaire de PHP sur un volume chiffré ou en mémoire, chiffrement du volume (voir `docs/conception/CHIFFREMENT_DOCUMENTS.md`).
 - Files d'attente supervisées, journaux techniques.
 - Performances selon la volumétrie (Q-08).

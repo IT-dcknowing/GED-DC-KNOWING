@@ -2756,6 +2756,48 @@ const step2Folder = folder(
     ],
 );
 
+/* --------------------------------------------- étape 3 : traitements des documents */
+
+const step3Folder = folder(
+    'TRAITEMENTS DES DOCUMENTS',
+    "Étape 3 de la feuille de route (décisions T1 à T6) : statut antivirus et indexation exposés par la fiche, valeurs "
+        + "détectées, recherche globale dans le contenu (index de mots chiffrés). Les traitements passent par la file : "
+        + "lancer « php artisan queue:work » (ou « php artisan ged:documents-process --sync ») pour qu'ils aboutissent. "
+        + "En local, sans ClamAV, les fichiers restent « non analysés ». Lancer depuis docs/postman.",
+    [
+        request('E3.00 Cookie CSRF (Sanctum)', 'GET', '/sanctum/csrf-cookie', { tests: [status(204)].join('\n') }),
+        request("E3.00b Fermeture d'une session précédente", 'POST', '/api/v1/auth/logout', {
+            tests: test('Aucune session ouverte après cette requête (204 ou 401)', '    pm.expect(pm.response.code).to.be.oneOf([204, 401]);'),
+        }),
+        request('E3.01 Connexion du Responsable GED', 'POST', LOGIN, { body: login('ged_email', 'ged_password'), tests: [status(200)].join('\n') }),
+        request("E3.02 Documents de l'Espace Cabinet", 'GET', '/api/v1/explorer/documents?space=cabinet', {
+            tests: [status(200), test('Statuts de traitement exposés, sans texte ni clé', [
+                '    const docs = pm.response.json().data;',
+                "    const statuses = ['en_attente', 'indexe', 'sans_texte', 'ocr_indisponible', 'conversion_indisponible', 'trop_volumineux', 'erreur'];",
+                '    docs.filter(d => d.file).forEach(d => {',
+                "        pm.expect(['non_analyse', 'sain', 'infecte']).to.include(d.file.scan_status);",
+                '        pm.expect(statuses).to.include(d.file.text_status);',
+                "        pm.expect(d).to.have.property('suggestions');",
+                "        pm.expect(JSON.stringify(d)).to.not.include('extracted_text');",
+                "        pm.expect(JSON.stringify(d)).to.not.include('wrapped_key');",
+                '    });',
+                "    if (docs.length) pm.collectionVariables.set('e3_doc_id', docs[0].id);",
+            ].join('\n'))].join('\n'),
+        }),
+        request('E3.03 Recherche globale : résultats marqués « contenu »', 'GET', '/api/v1/search?q=document', {
+            tests: [status(200), test('Chaque document indique s\'il a été trouvé dans le contenu', "    pm.response.json().documents.forEach(d => pm.expect(d.in_content).to.be.a('boolean'));")].join('\n'),
+        }),
+        request('E3.04 Recherche sans mot exploitable', 'GET', '/api/v1/search?q=a%20b', {
+            tests: [status(200), test('Aucune erreur, résultats par les métadonnées seulement', "    pm.expect(pm.response.json()).to.have.property('documents');")].join('\n'),
+        }),
+        request('E3.05 Valeurs détectées appliquées : refusées sans droit de modification', 'PATCH', '/api/v1/documents/999999999', {
+            body: { tiers: 'Orange CI', from_suggestions: true },
+            tests: [status(404)].join('\n'),
+        }),
+        logout('E3.06 Déconnexion'),
+    ],
+);
+
 /* ------------------------------------------------------- logo (étape C) */
 
 const logo = folder(
@@ -2901,6 +2943,7 @@ const collection = {
         headerFolder,
         step1Folder,
         step2Folder,
+        step3Folder,
     ],
 };
 

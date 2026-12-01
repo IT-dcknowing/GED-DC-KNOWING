@@ -44,7 +44,7 @@ Sans configuration valide, le dépôt échoue avec une erreur explicite : aucun 
 | Commande | Rôle |
 |----------|------|
 | `php artisan ged:keys-generate [--id=k2027]` | Affiche une nouvelle clé maîtresse. N'écrit rien. |
-| `php artisan ged:keys-rotate [--dry-run]` | Ré-emballe les clés de fichier avec la clé active. Les fichiers ne sont pas réécrits. Journalisé (`admin.document-keys.rotated`). |
+| `php artisan ged:keys-rotate [--dry-run]` | Ré-emballe les clés de fichier et d'aperçu avec la clé active et rechiffre les textes extraits. Les fichiers ne sont pas réécrits. Journalisé (`admin.document-keys.rotated`). |
 | `php artisan ged:documents-encrypt [--dry-run] [--keep-originals]` | Chiffre les fichiers déposés avant la mise en place du chiffrement. Vérifie chaque fichier par déchiffrement complet (SHA-256 et taille) avant de supprimer l'original. Rejouable. Journalisé (`admin.documents.encrypted`). |
 | `php artisan ged:documents-verify` | Déchiffre chaque fichier en mémoire et contrôle chaque bloc. N'affiche aucun contenu. |
 
@@ -94,4 +94,4 @@ Les routes de fichier (aperçu, téléchargement, téléchargement d'une version
 - Supprimer un fichier sur un disque SSD ne garantit pas son effacement physique : les anciennes copies en clair peuvent subsister jusqu'à leur réécriture. Le chiffrement du volume reste recommandé.
 - Un bloc altéré au milieu d'un fichier est détecté pendant l'envoi : le téléchargement est interrompu (en-tête et premier bloc sont vérifiés avant l'envoi, ce qui donne alors un refus propre).
 - Les requêtes par plage (`Range`) ne sont pas prises en charge : la reprise d'un téléchargement interrompu repart du début.
-- Pas d'analyse antivirus au dépôt (lot 7.1).
+- Antivirus, OCR et aperçus Office (étape 3) : le texte extrait et les aperçus sont chiffrés avec les mêmes clés ; voir `docs/conception/TRAITEMENTS_DOCUMENTS.md`.

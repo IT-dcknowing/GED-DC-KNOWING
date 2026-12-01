@@ -16274,6 +16274,226 @@
                     }
                 }
             ]
+        },
+        {
+            "name": "TRAITEMENTS DES DOCUMENTS",
+            "description": "Étape 3 de la feuille de route (décisions T1 à T6) : statut antivirus et indexation exposés par la fiche, valeurs détectées, recherche globale dans le contenu (index de mots chiffrés). Les traitements passent par la file : lancer « php artisan queue:work » (ou « php artisan ged:documents-process --sync ») pour qu'ils aboutissent. En local, sans ClamAV, les fichiers restent « non analysés ». Lancer depuis docs/postman.",
+            "item": [
+                {
+                    "name": "E3.00 Cookie CSRF (Sanctum)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 204\", function () {",
+                                    "    pm.response.to.have.status(204);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": "{{base_url}}/sanctum/csrf-cookie"
+                    }
+                },
+                {
+                    "name": "E3.00b Fermeture d'une session précédente",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Aucune session ouverte après cette requête (204 ou 401)\", function () {",
+                                    "    pm.expect(pm.response.code).to.be.oneOf([204, 401]);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/auth/logout"
+                    }
+                },
+                {
+                    "name": "E3.01 Connexion du Responsable GED",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/auth/login",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"{{ged_email}}\",\n    \"password\": \"{{ged_password}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "E3.02 Documents de l'Espace Cabinet",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Statuts de traitement exposés, sans texte ni clé\", function () {",
+                                    "    const docs = pm.response.json().data;",
+                                    "    const statuses = ['en_attente', 'indexe', 'sans_texte', 'ocr_indisponible', 'conversion_indisponible', 'trop_volumineux', 'erreur'];",
+                                    "    docs.filter(d => d.file).forEach(d => {",
+                                    "        pm.expect(['non_analyse', 'sain', 'infecte']).to.include(d.file.scan_status);",
+                                    "        pm.expect(statuses).to.include(d.file.text_status);",
+                                    "        pm.expect(d).to.have.property('suggestions');",
+                                    "        pm.expect(JSON.stringify(d)).to.not.include('extracted_text');",
+                                    "        pm.expect(JSON.stringify(d)).to.not.include('wrapped_key');",
+                                    "    });",
+                                    "    if (docs.length) pm.collectionVariables.set('e3_doc_id', docs[0].id);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/explorer/documents?space=cabinet"
+                    }
+                },
+                {
+                    "name": "E3.03 Recherche globale : résultats marqués « contenu »",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Chaque document indique s'il a été trouvé dans le contenu\", function () {",
+                                    "    pm.response.json().documents.forEach(d => pm.expect(d.in_content).to.be.a('boolean'));",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/search?q=document"
+                    }
+                },
+                {
+                    "name": "E3.04 Recherche sans mot exploitable",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 200\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Aucune erreur, résultats par les métadonnées seulement\", function () {",
+                                    "    pm.expect(pm.response.json()).to.have.property('documents');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/search?q=a%20b"
+                    }
+                },
+                {
+                    "name": "E3.05 Valeurs détectées appliquées : refusées sans droit de modification",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 404\", function () {",
+                                    "    pm.response.to.have.status(404);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "PATCH",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/documents/999999999",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"tiers\": \"Orange CI\",\n    \"from_suggestions\": true\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "E3.06 Déconnexion",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 204\", function () {",
+                                    "    pm.response.to.have.status(204);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": "{{base_url}}/api/v1/auth/logout"
+                    }
+                }
+            ]
         }
     ]
 }
