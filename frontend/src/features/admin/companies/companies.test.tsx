@@ -137,12 +137,14 @@ describe('module Compagnies', () => {
 
         await userEvent.click(await screen.findByRole('button', { name: 'Nouvelle compagnie' }, LAZY));
         const dialog = await screen.findByRole('dialog', { name: 'Nouvelle compagnie' });
-        await userEvent.type(within(dialog).getByLabelText('Code *'), 'nvc');
+        expect(within(dialog).queryByLabelText('Code *')).not.toBeInTheDocument();
         await userEvent.type(within(dialog).getByLabelText('Nom de la compagnie *'), 'Nouveau cabinet');
+        expect(within(dialog).getByText(/NOU-01, ou le numéro suivant/)).toBeInTheDocument();
         await userEvent.click(within(dialog).getByRole('radio', { name: /Cabinet/ }));
         await userEvent.click(within(dialog).getByRole('button', { name: 'Créer la compagnie' }));
 
-        await waitFor(() => expect(createCompany).toHaveBeenCalledWith(expect.objectContaining({ code: 'NVC', name: 'Nouveau cabinet', type: 'cabinet' })));
+        await waitFor(() => expect(createCompany).toHaveBeenCalledWith(expect.objectContaining({ name: 'Nouveau cabinet', type: 'cabinet' })));
+        expect(vi.mocked(createCompany).mock.calls[0]![0]).not.toHaveProperty('code');
 
         const adminDialog = await screen.findByRole('dialog', { name: 'Ajouter un administrateur' });
         await userEvent.type(within(adminDialog).getByLabelText('Nom complet *'), 'Admin NVC');
@@ -191,17 +193,14 @@ describe('module Compagnies', () => {
         expect(screen.queryByRole('dialog', { name: 'Compte créé' })).not.toBeInTheDocument();
     }, 30000);
 
-    it('refuse un code de compagnie invalide sans appeler le serveur', async () => {
+    it('annonce le code généré à partir du nom, sans le faire saisir', async () => {
         renderApp(PATH);
 
         await userEvent.click(await screen.findByRole('button', { name: 'Nouvelle compagnie' }, LAZY));
         const dialog = await screen.findByRole('dialog', { name: 'Nouvelle compagnie' });
-        await userEvent.type(within(dialog).getByLabelText('Code *'), 'D-K');
-        await userEvent.type(within(dialog).getByLabelText('Nom de la compagnie *'), 'Cabinet');
-        await userEvent.click(within(dialog).getByRole('button', { name: 'Créer la compagnie' }));
-
-        expect(await within(dialog).findByText('Le code contient 2 à 10 lettres ou chiffres (ex. ACME).')).toBeInTheDocument();
-        expect(createCompany).not.toHaveBeenCalled();
+        expect(within(dialog).getByText(/Généré automatiquement à partir du nom/)).toBeInTheDocument();
+        await userEvent.type(within(dialog).getByLabelText('Nom de la compagnie *'), 'ABS Corporation');
+        expect(within(dialog).getByText(/ABS-01, ou le numéro suivant/)).toBeInTheDocument();
     }, 15000);
 
     it('exige le type d’organisation à la création et le fige ensuite', async () => {
@@ -210,7 +209,6 @@ describe('module Compagnies', () => {
 
         await userEvent.click(await screen.findByRole('button', { name: 'Nouvelle compagnie' }, LAZY));
         const dialog = await screen.findByRole('dialog', { name: 'Nouvelle compagnie' });
-        await userEvent.type(within(dialog).getByLabelText('Code *'), 'ACME');
         await userEvent.type(within(dialog).getByLabelText('Nom de la compagnie *'), 'ACME Industries');
         await userEvent.click(within(dialog).getByRole('button', { name: 'Créer la compagnie' }));
 
@@ -225,7 +223,7 @@ describe('module Compagnies', () => {
         await userEvent.type(within(dialog).getByLabelText('Signataire'), 'Awa Koné');
         await userEvent.click(within(dialog).getByRole('button', { name: 'Créer la compagnie' }));
         await waitFor(() => expect(createCompany).toHaveBeenCalledWith(expect.objectContaining({
-            code: 'ACME', type: 'entreprise', short_name: 'ACME', legal_form: 'SARL', signatory_name: 'Awa Koné', signatory_title: null,
+            type: 'entreprise', short_name: 'ACME', legal_form: 'SARL', signatory_name: 'Awa Koné', signatory_title: null,
         })));
     }, 20000);
 

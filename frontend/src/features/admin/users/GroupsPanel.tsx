@@ -15,6 +15,7 @@ import {
     useRoles,
     useUpdateRole,
 } from "@/features/admin/users/useUsersAdmin";
+import { codeHint } from "@/lib/codes";
 import { serverFieldErrors } from "@/lib/serverErrors";
 
 type Draft = {
@@ -33,16 +34,6 @@ const inputClass =
     "h-[38px] w-full rounded-[9px] border border-line bg-white px-3 text-[13.5px] text-ink placeholder:text-ink-3 focus:border-or focus:shadow-[0_0_0_3px_rgba(201,162,39,0.14)] focus:outline-none disabled:bg-naturel disabled:text-ink-3";
 const headerClass =
     "border-b border-line bg-linear-to-b from-[#fffefa] to-naturel px-3 py-2.5 text-left text-[10.5px] font-bold tracking-[1.2px] whitespace-nowrap text-ink-3 uppercase";
-
-/** Code saisi ramené au format attendu : minuscules sans accent, « _ » à la place des espaces et tirets. */
-function normalizeKey(value: string): string {
-    return value
-        .normalize("NFD")
-        .replace(/[̀-ͯ]/g, "")
-        .toLowerCase()
-        .replace(/[\s-]+/g, "_")
-        .replace(/[^a-z0-9_]/g, "");
-}
 
 function toDraft(role: RoleInfo | null): Draft {
     return {
@@ -185,7 +176,7 @@ export function GroupsPanel() {
         if (creating) {
             createRole.mutate(
                 {
-                    key: draft.key.trim(),
+                    // 02/12/2026 : le code est généré par le serveur à partir de la description (ex. ASS-01).
                     label: draft.label.trim(),
                     description: draft.description.trim() || null,
                     scope: draft.scope,
@@ -349,21 +340,15 @@ export function GroupsPanel() {
                             </span>
                             <input
                                 className={`${inputClass} font-mono`}
-                                value={draft.key}
-                                disabled={!creating}
-                                placeholder="ex. assistant_compta"
-                                onChange={(event) =>
-                                    setDraft((d) => ({
-                                        ...d,
-                                        key: normalizeKey(event.target.value),
-                                    }))
-                                }
+                                value={creating ? "" : draft.key}
+                                disabled
+                                placeholder={creating ? "Attribué automatiquement" : undefined}
                                 aria-invalid={errors.key ? true : undefined}
                             />
                             <span className="mt-1 block text-[11.5px] text-ink-3">
                                 {errors.key ??
                                     (creating
-                                        ? "Lettres minuscules, chiffres et « _ ». Il ne se modifiera plus."
+                                        ? codeHint(draft.label)
                                         : "Le code ne se modifie pas.")}
                             </span>
                         </label>

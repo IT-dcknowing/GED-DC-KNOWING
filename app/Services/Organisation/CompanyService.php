@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\Security\AuditLogger;
 use App\Services\Security\SessionInvalidator;
 use App\Services\Security\UserAdministrationService;
+use App\Support\CodeGenerator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -44,8 +45,10 @@ class CompanyService
         $company = DB::transaction(function () use ($data, $actor) {
             $company = new Company([
                 ...array_intersect_key($data, array_flip(self::EDITABLE)),
-                'code' => $data['code'],
-                'slug' => Str::slug($data['code']),
+                'code' => $code = filled($data['code'] ?? null)
+                    ? (string) $data['code']
+                    : CodeGenerator::next((string) $data['name'], fn (string $c) => Company::query()->where('code', $c)->exists()),
+                'slug' => Str::slug($code),
                 'is_active' => true,
             ]);
             // Nature de l'organisation (02/12/2026) : fixée à la création, elle détermine le paramétrage.

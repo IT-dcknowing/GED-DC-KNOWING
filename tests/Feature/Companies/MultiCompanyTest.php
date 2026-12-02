@@ -277,7 +277,7 @@ class MultiCompanyTest extends TestCase
     {
         $platform = $this->makeUser(RoleName::SuperAdmin);
 
-        $this->actingAs($platform)->postJson('/api/v1/companies', ['code' => 'D-K', 'name' => 'X'])
+        $this->actingAs($platform)->postJson('/api/v1/companies', ['code' => 'D_K', 'name' => 'X'])
             ->assertUnprocessable()->assertJsonValidationErrors(['code']);
         $this->actingAs($platform)->postJson('/api/v1/companies', ['code' => 'DCK', 'name' => 'Doublon'])
             ->assertUnprocessable()->assertJsonValidationErrors(['code']);

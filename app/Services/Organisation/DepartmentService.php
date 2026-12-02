@@ -7,6 +7,7 @@ use App\Enums\RoleName;
 use App\Models\Department;
 use App\Models\User;
 use App\Services\Security\AuditLogger;
+use App\Support\CodeGenerator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -20,11 +21,17 @@ class DepartmentService
     /**
      * Crée un département actif, sans responsable : celui-ci doit d'abord y être rattaché (D4).
      *
-     * @param  array{code: string, name: string}  $data
+     * Le code est généré à partir du nom (02/12/2026) : « Transformation digitale » donne TRA-01.
+     *
+     * @param  array{code?: string|null, name: string}  $data
      */
     public function create(array $data, User $actor): Department
     {
-        $department = new Department(['code' => $data['code'], 'name' => $data['name'], 'is_active' => true]);
+        $code = filled($data['code'] ?? null)
+            ? (string) $data['code']
+            : CodeGenerator::next($data['name'], fn (string $c) => Department::withoutGlobalScopes()
+                ->where('company_id', $actor->company_id)->where('code', $c)->exists());
+        $department = new Department(['code' => $code, 'name' => $data['name'], 'is_active' => true]);
         $department->forceFill(['created_by' => $actor->id])->save();
 
         // Entreprise : un dossier par service dans l'Espace Entreprise (02/12/2026).

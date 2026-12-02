@@ -6,6 +6,7 @@ use App\Enums\AuditEvent;
 use App\Enums\PermissionName;
 use App\Enums\RoleName;
 use App\Models\User;
+use App\Support\CodeGenerator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Role;
@@ -30,11 +31,14 @@ class RoleService
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
-     * @param  array{key: string, label: string, description?: string|null, scope: string, permissions?: list<string>}  $data
+     * @param  array{key?: string|null, label: string, description?: string|null, scope: string, permissions?: list<string>}  $data
      */
     public function create(array $data, User $actor): Role
     {
         $permissions = $this->companyPermissions($data['permissions'] ?? []);
+        $data['key'] = filled($data['key'] ?? null)
+            ? (string) $data['key']
+            : CodeGenerator::next($data['label'], fn (string $c) => Role::query()->where('name', $c)->exists());
 
         $role = DB::transaction(function () use ($data, $permissions) {
             $role = Role::create(['name' => $data['key'], 'guard_name' => 'web']);

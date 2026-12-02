@@ -66,7 +66,8 @@ class RoleController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'key' => ['required', 'string', 'regex:/^[a-z][a-z0-9_]{2,40}$/', Rule::unique('roles', 'name')],
+            // 02/12/2026 : généré à partir de la description (ex. ASS-01) s'il n'est pas fourni.
+            'key' => ['nullable', 'string', 'regex:/^[a-z][a-z0-9_]{2,40}$/', Rule::unique('roles', 'name')],
             'label' => ['required', 'string', 'min:2', 'max:120'],
             'description' => ['nullable', 'string', 'max:500'],
             'scope' => ['required', Rule::in(array_keys(RoleService::SCOPES))],

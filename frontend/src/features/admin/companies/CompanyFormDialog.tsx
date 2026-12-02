@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { LogoUploader } from '@/features/admin/companies/LogoUploader';
 import { useCreateCompany, useUpdateCompany } from '@/features/admin/companies/useCompaniesModule';
+import { codeHint } from '@/lib/codes';
 import { applyServerErrors } from '@/lib/serverErrors';
 
 const schema = z.object({
@@ -42,7 +43,7 @@ const schema = z.object({
 
 type FormValues = z.infer<typeof schema>;
 
-const FIELDS = ['code', 'type', 'name', 'short_name', 'legal_form', 'rccm', 'dfe', 'address', 'phone', 'email', 'signatory_name', 'signatory_title', 'storage_quota_gb'] as const;
+const FIELDS = ['type', 'name', 'short_name', 'legal_form', 'rccm', 'dfe', 'address', 'phone', 'email', 'signatory_name', 'signatory_title', 'storage_quota_gb'] as const;
 
 type CompanyFormDialogProps = {
     /** undefined : fenêtre fermée ; null : création ; compagnie : modification. */
@@ -55,7 +56,7 @@ function blankToNull(value: string): string | null {
     return value.trim() === '' ? null : value.trim();
 }
 
-/** Création ou modification d'une compagnie (étape A). Le code est saisi une fois, puis figé. */
+/** Création ou modification d'une compagnie (étape A). Le code est généré à partir du nom (02/12/2026), puis figé. */
 export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDialogProps) {
     const open = company !== undefined;
     const editing = company ?? null;
@@ -103,11 +104,6 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
     const onSubmit = handleSubmit((values) => {
         setServerError(null);
 
-        if (!editing && !/^[A-Za-z0-9]{2,10}$/.test(values.code)) {
-            setError('code', { type: 'manual', message: 'Le code contient 2 à 10 lettres ou chiffres (ex. ACME).' });
-            return;
-        }
-
         if (!editing && !ORGANIZATION_TYPES.some((t) => t.value === values.type)) {
             setError('type', { type: 'manual', message: 'Choisissez le type d’organisation : Cabinet ou Entreprise.' });
             return;
@@ -131,7 +127,7 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
         if (editing) {
             updateMutation.mutate({ id: editing.id, payload }, { onSuccess: (saved) => onSaved(saved, false), onError });
         } else {
-            createMutation.mutate({ ...payload, code: values.code.toUpperCase(), type: values.type as OrganizationType }, { onSuccess: (saved) => onSaved(saved, true), onError });
+            createMutation.mutate({ ...payload, type: values.type as OrganizationType }, { onSuccess: (saved) => onSaved(saved, true), onError });
         }
     });
 
@@ -194,19 +190,17 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
                     )}
                 </fieldset>
 
-                <div className="grid gap-x-3 sm:grid-cols-[180px_1fr]">
-                    <IconInput
-                        label="Code *"
-                        icon={Hash}
-                        placeholder="Ex. ACME"
-                        maxLength={10}
-                        disabled={editing !== null}
-                        style={{ textTransform: 'uppercase' }}
-                        error={errors.code?.message}
-                        {...register('code')}
-                    />
-                    <IconInput label="Nom de la compagnie *" icon={Building} placeholder="Ex. ACME Industries" data-autofocus error={errors.name?.message} {...register('name')} />
-                </div>
+                {editing ? (
+                    <div className="grid gap-x-3 sm:grid-cols-[180px_1fr]">
+                        <IconInput label="Code" icon={Hash} value={editing.code} disabled readOnly />
+                        <IconInput label="Nom de la compagnie *" icon={Building} placeholder="Ex. ACME Industries" data-autofocus error={errors.name?.message} {...register('name')} />
+                    </div>
+                ) : (
+                    <>
+                        <IconInput label="Nom de la compagnie *" icon={Building} placeholder="Ex. ABS Corporation" data-autofocus error={errors.name?.message} {...register('name')} />
+                        <p className="-mt-2 mb-3.5 text-[11.5px] text-ink-3">Code : {codeHint(watch('name') ?? '')}</p>
+                    </>
+                )}
 
                 <div className="grid gap-x-3 sm:grid-cols-2">
                     <IconInput label="Sigle" icon={BadgeCheck} placeholder="Ex. ACME" error={errors.short_name?.message} {...register('short_name')} />

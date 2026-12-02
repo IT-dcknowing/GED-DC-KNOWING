@@ -32,7 +32,8 @@ class StoreCompanyRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'code' => ['required', 'string', 'regex:/^[A-Z0-9]{2,10}$/', Rule::unique('compagnies', 'code')],
+            // 02/12/2026 : généré à partir du nom (ex. ABS-01) ; encore accepté par l'API pour les reprises.
+            'code' => ['nullable', 'string', 'regex:/^[A-Z0-9][A-Z0-9-]{1,9}$/', Rule::unique('compagnies', 'code')],
             // Nature de l'organisation (02/12/2026) : obligatoire, non modifiable ensuite.
             'type' => ['required', Rule::enum(OrganizationType::class)],
             ...CompanyFields::rules(null),

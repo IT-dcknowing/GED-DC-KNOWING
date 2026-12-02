@@ -12,6 +12,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Switch } from '@/components/ui/Switch';
 import { useToast } from '@/components/ui/Toast';
 import { SettingsCard } from '@/features/settings/SettingsCard';
+import { codeHint } from '@/lib/codes';
 import { serverFieldErrors } from '@/lib/serverErrors';
 
 const th = 'border-b border-line bg-linear-to-b from-[#fffefa] to-naturel px-3 py-2.5 text-left text-[10.5px] font-bold tracking-[1.2px] whitespace-nowrap text-ink-3 uppercase';
@@ -116,7 +117,6 @@ export function TypesCard({ data }: { data: SettingsOverview }) {
 function TypeDialog({ editing, data, defaultSpace, onClose }: { editing: Editing; data: SettingsOverview; defaultSpace: 'client' | 'cabinet'; onClose: () => void }) {
     const client = useQueryClient();
     const toast = useToast();
-    const [code, setCode] = useState('');
     const [name, setName] = useState('');
     const [categoryId, setCategoryId] = useState<number | ''>('');
     const [target, setTarget] = useState('');
@@ -131,7 +131,6 @@ function TypeDialog({ editing, data, defaultSpace, onClose }: { editing: Editing
             setValidation(editing.type.requires_validation);
             setActive(editing.type.is_active);
         } else if (editing?.mode === 'create') {
-            setCode('');
             setName('');
             setCategoryId('');
             setTarget('');
@@ -144,7 +143,7 @@ function TypeDialog({ editing, data, defaultSpace, onClose }: { editing: Editing
         mutationFn: () =>
             editing?.mode === 'edit'
                 ? updateDocumentType(editing.type.id, { name: name.trim(), requires_validation: validation, is_active: active })
-                : createDocumentType({ document_category_id: Number(categoryId), code, name, target, requires_validation: validation }),
+                : createDocumentType({ document_category_id: Number(categoryId), name, target, requires_validation: validation }),
         onSuccess: (type) => {
             void client.invalidateQueries({ queryKey: ['settings'] });
             void client.invalidateQueries({ queryKey: ['explorer'] });
@@ -168,7 +167,7 @@ function TypeDialog({ editing, data, defaultSpace, onClose }: { editing: Editing
             icon={FileText}
             tone="gold"
             title={creating ? 'Nouveau type de document' : `Modifier le type ${editing.type.code}`}
-            subtitle={creating ? 'Le code est définitif : il sert au nommage des fichiers.' : editing.type.name}
+            subtitle={creating ? 'Le code est attribué automatiquement et ne se modifie plus : il sert au nommage des fichiers.' : editing.type.name}
             footer={
                 <>
                     <Button variant="secondary" onClick={onClose} disabled={save.isPending}>
@@ -177,7 +176,7 @@ function TypeDialog({ editing, data, defaultSpace, onClose }: { editing: Editing
                     <Button
                         onClick={() => save.mutate()}
                         loading={save.isPending}
-                        disabled={name.trim().length < 3 || (creating && (!code.trim() || !categoryId || !target))}
+                        disabled={name.trim().length < 3 || (creating && (!categoryId || !target))}
                     >
                         {creating ? 'Créer le type' : 'Enregistrer'}
                     </Button>
@@ -186,22 +185,10 @@ function TypeDialog({ editing, data, defaultSpace, onClose }: { editing: Editing
         >
             {error && <FormAlert tone="error">{error}</FormAlert>}
             <div className="grid gap-3">
-                {creating && (
-                    <label className="text-xs font-semibold text-ink-2">
-                        Code <b className="text-danger">*</b>
-                        <input
-                            className={`${inputClass} mt-1 font-mono uppercase`}
-                            value={code}
-                            maxLength={10}
-                            placeholder="ex. ATT-REG"
-                            onChange={(e) => setCode(e.target.value.toUpperCase())}
-                        />
-                        <span className="mt-1 block font-normal text-ink-3">2 à 10 caractères : majuscules, chiffres et tirets, sans « _ ».</span>
-                    </label>
-                )}
                 <label className="text-xs font-semibold text-ink-2">
                     Libellé <b className="text-danger">*</b>
                     <input className={`${inputClass} mt-1`} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
+                    {creating && <span className="mt-1 block font-normal text-ink-3">Code : {codeHint(name)}</span>}
                 </label>
                 {creating && (
                     <>

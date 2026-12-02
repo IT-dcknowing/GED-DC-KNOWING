@@ -432,16 +432,17 @@ describe('groupes d’utilisateurs (étape D)', () => {
         expect(alert.compareDocumentPosition(within(sheet).getByRole('button', { name: 'Enregistrer' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
-    it('met le code d’un nouveau groupe au bon format', async () => {
+    it('ne fait pas saisir le code d’un nouveau groupe : il est généré', async () => {
         vi.mocked(listRoles).mockResolvedValue({ ...CATALOG, canManage: true });
         const user = userEvent.setup();
         renderApp(PATH);
 
         await user.click(await screen.findByRole('tab', { name: /Groupes d'utilisateurs/ }));
         await user.click(await screen.findByRole('button', { name: 'Nouveau groupe' }));
-        const code = within(screen.getByRole('region', { name: 'Fiche du groupe' })).getByPlaceholderText('ex. assistant_compta');
-        await user.type(code, 'Assistant Comptabilité-Paie');
-        expect(code).toHaveValue('assistant_comptabilite_paie');
+        const sheet = within(screen.getByRole('region', { name: 'Fiche du groupe' }));
+        expect(sheet.getByPlaceholderText('Attribué automatiquement')).toBeDisabled();
+        await user.type(sheet.getByRole('textbox', { name: 'Description' }), 'Assistant comptable');
+        expect(sheet.getByText(/ASS-01, ou le numéro suivant/)).toBeInTheDocument();
     });
 
     it('supprime un groupe sans membre après confirmation, jamais un rôle système', async () => {

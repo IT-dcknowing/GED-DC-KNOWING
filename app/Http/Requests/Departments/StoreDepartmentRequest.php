@@ -32,7 +32,8 @@ class StoreDepartmentRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'code' => ['required', 'string', 'min:2', 'max:20', 'regex:/^[A-Z0-9-]+$/', Rule::unique('departments', 'code')->where('company_id', $this->user()?->company_id)],
+            // 02/12/2026 : généré à partir du nom (ex. TRA-01) s'il n'est pas fourni.
+            'code' => ['nullable', 'string', 'min:2', 'max:20', 'regex:/^[A-Z0-9-]+$/', Rule::unique('departments', 'code')->where('company_id', $this->user()?->company_id)],
             'name' => ['required', 'string', 'min:2', 'max:120', Rule::unique('departments', 'name')->where('company_id', $this->user()?->company_id)],
         ];
     }

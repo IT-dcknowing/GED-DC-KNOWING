@@ -60,10 +60,11 @@ export async function renameCategory(id: number, name: string): Promise<void> {
     await api.patch(`/document-categories/${id}`, { name: name.trim() });
 }
 
-export type NewTypePayload = { document_category_id: number; code: string; name: string; target: string; requires_validation: boolean };
+/** Le code est généré par le serveur à partir du libellé (02/12/2026). */
+export type NewTypePayload = { document_category_id: number; code?: string; name: string; target: string; requires_validation: boolean };
 
 export async function createDocumentType(payload: NewTypePayload): Promise<SettingsType> {
-    const { data } = await api.post<{ data: SettingsType }>('/document-types', { ...payload, code: payload.code.trim().toUpperCase(), name: payload.name.trim() });
+    const { data } = await api.post<{ data: SettingsType }>('/document-types', { ...payload, ...(payload.code ? { code: payload.code.trim().toUpperCase() } : {}), name: payload.name.trim() });
 
     return data.data;
 }
