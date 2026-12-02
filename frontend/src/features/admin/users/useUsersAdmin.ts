@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 
 import {
     createRole,
+    deleteRole,
     createUser,
     listLoginRules,
     listRoleMembers,
@@ -135,6 +136,12 @@ export function useUpdateRole() {
         mutationFn: ({ id, payload }: { id: number; payload: Partial<RolePayload> }) => updateRole(id, payload),
         onSuccess: invalidate,
     });
+}
+
+export function useDeleteRole() {
+    const invalidate = useInvalidate();
+
+    return useMutation({ mutationFn: (id: number) => deleteRole(id), onSuccess: invalidate });
 }
 
 export function useUpdateUserPermissions() {

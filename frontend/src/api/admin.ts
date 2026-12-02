@@ -157,6 +157,13 @@ export async function updateRole(id: number, payload: Partial<RolePayload>): Pro
     return data.data;
 }
 
+/** Suppression d'un groupe créé sur la plateforme (sans membre, jamais un rôle système). */
+export async function deleteRole(id: number): Promise<string> {
+    const { data } = await api.delete<{ message: string }>(`/admin/roles/${id}`);
+
+    return data.message;
+}
+
 export async function listRoleMembers(id: number): Promise<RoleMember[]> {
     const { data } = await api.get<{ data: RoleMember[] }>(`/admin/roles/${id}/members`);
 

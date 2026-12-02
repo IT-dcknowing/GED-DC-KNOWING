@@ -213,6 +213,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::middleware('permission:roles.manage')->group(function () {
                 Route::post('/roles', [RoleController::class, 'store'])->name('roles.store');
                 Route::patch('/roles/{role}', [RoleController::class, 'update'])->name('roles.update');
+                Route::delete('/roles/{role}', [RoleController::class, 'destroy'])->name('roles.destroy');
             });
 
             Route::put('/users/{user}/permissions', [RoleController::class, 'updateUserPermissions'])

@@ -1,14 +1,16 @@
-import { Lock, Plus, Save, ShieldCheck, Users } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Lock, Plus, Save, ShieldCheck, Trash2, Users } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { PermissionInfo, RoleInfo, RoleScope } from "@/api/admin";
 import { apiErrorMessage } from "@/api/client";
 import { FormAlert } from "@/components/form/FormAlert";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
 import {
     useCreateRole,
+    useDeleteRole,
     useRoleMembers,
     useRoles,
     useUpdateRole,
@@ -32,6 +34,16 @@ const inputClass =
 const headerClass =
     "border-b border-line bg-linear-to-b from-[#fffefa] to-naturel px-3 py-2.5 text-left text-[10.5px] font-bold tracking-[1.2px] whitespace-nowrap text-ink-3 uppercase";
 
+/** Code saisi ramené au format attendu : minuscules sans accent, « _ » à la place des espaces et tirets. */
+function normalizeKey(value: string): string {
+    return value
+        .normalize("NFD")
+        .replace(/[̀-ͯ]/g, "")
+        .toLowerCase()
+        .replace(/[\s-]+/g, "_")
+        .replace(/[^a-z0-9_]/g, "");
+}
+
 function toDraft(role: RoleInfo | null): Draft {
     return {
         key: role?.key ?? "",
@@ -51,6 +63,9 @@ export function GroupsPanel() {
     const catalog = useRoles();
     const createRole = useCreateRole();
     const updateRole = useUpdateRole();
+    const deleteRole = useDeleteRole();
+    const [confirmDelete, setConfirmDelete] = useState(false);
+    const feedbackRef = useRef<HTMLDivElement>(null);
 
     const roles = catalog.data?.roles ?? [];
     const canManage = catalog.data?.canManage ?? false;
@@ -100,6 +115,44 @@ export function GroupsPanel() {
     const locked = current?.locked ?? false;
     const editable = canManage && !locked;
     const dirty = JSON.stringify(draft) !== JSON.stringify(toDraft(current));
+    const memberCount = members.data?.length ?? current?.users_count ?? 0;
+    const deletable = canManage && current !== null && !current.is_system;
+
+    // Refus du serveur : affiché à côté du bouton (le haut de la fiche est souvent hors de l'écran).
+    const feedback = [
+        ...(serverError ? [serverError] : []),
+        ...Object.values(errors),
+    ];
+    useEffect(() => {
+        if (feedback.length > 0)
+            feedbackRef.current?.scrollIntoView?.({ block: "nearest" });
+    }, [feedback.length]);
+
+    const remove = () => {
+        if (!current?.id) return;
+        deleteRole.mutate(current.id, {
+            onSuccess: (message) => {
+                setConfirmDelete(false);
+                setSelected(
+                    roles.find((r) => r.key !== current.key)?.key ?? null,
+                );
+                toast({
+                    tone: "success",
+                    title: message,
+                    message: `${current.key} (${current.label})`,
+                });
+            },
+            onError: (error) => {
+                setConfirmDelete(false);
+                const fields = serverFieldErrors(error);
+                setServerError(
+                    fields
+                        ? Object.values(fields)[0]!
+                        : apiErrorMessage(error),
+                );
+            },
+        });
+    };
 
     const toggle = (permission: PermissionInfo) =>
         setDraft((d) => ({
@@ -270,9 +323,6 @@ export function GroupsPanel() {
                 </div>
 
                 <div className="space-y-4 p-4">
-                    {serverError && (
-                        <FormAlert tone="error">{serverError}</FormAlert>
-                    )}
                     {!canManage && (
                         <FormAlert tone="info">
                             Le catalogue des groupes est géré par le Super
@@ -294,13 +344,16 @@ export function GroupsPanel() {
                                 onChange={(event) =>
                                     setDraft((d) => ({
                                         ...d,
-                                        key: event.target.value,
+                                        key: normalizeKey(event.target.value),
                                     }))
                                 }
                                 aria-invalid={errors.key ? true : undefined}
                             />
                             <span className="mt-1 block text-[11.5px] text-ink-3">
-                                {errors.key ?? "Le code ne se modifie pas."}
+                                {errors.key ??
+                                    (creating
+                                        ? "Lettres minuscules, chiffres et « _ ». Il ne se modifiera plus."
+                                        : "Le code ne se modifie pas.")}
                             </span>
                         </label>
                         <label className="block">
@@ -487,8 +540,56 @@ export function GroupsPanel() {
                         </div>
                     )}
 
+                    {canManage && feedback.length > 0 && (
+                        <div ref={feedbackRef}>
+                            <FormAlert tone="error">
+                                {feedback.length === 1 ? (
+                                    feedback[0]
+                                ) : (
+                                    <ul className="list-disc pl-4">
+                                        {feedback.map((message) => (
+                                            <li key={message}>{message}</li>
+                                        ))}
+                                    </ul>
+                                )}
+                            </FormAlert>
+                        </div>
+                    )}
+
                     {canManage && (
                         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-soft pt-3.5">
+                            {deletable && (
+                                <Button
+                                    variant="secondary"
+                                    className="mr-auto"
+                                    onClick={() => setConfirmDelete(true)}
+                                    disabled={memberCount > 0}
+                                    title={
+                                        memberCount > 0
+                                            ? "Changez d'abord le groupe de ses membres."
+                                            : undefined
+                                    }
+                                    icon={
+                                        <Trash2
+                                            aria-hidden="true"
+                                            className="size-4"
+                                        />
+                                    }
+                                >
+                                    Supprimer le groupe
+                                </Button>
+                            )}
+                            {deletable && memberCount > 0 && (
+                                <span className="text-[12px] text-ink-3">
+                                    Suppression possible une fois le groupe
+                                    vide.
+                                </span>
+                            )}
+                            {!creating && !locked && !dirty && (
+                                <span className="text-[12px] text-ink-3">
+                                    Aucune modification en cours.
+                                </span>
+                            )}
                             {locked && (
                                 <span className="mr-auto flex items-center gap-1.5 text-[12px] text-ink-3">
                                     <ShieldCheck
@@ -528,6 +629,23 @@ export function GroupsPanel() {
                     )}
                 </div>
             </section>
+
+            <ConfirmDialog
+                open={confirmDelete && current !== null}
+                danger
+                title="Supprimer ce groupe ?"
+                subtitle={
+                    current ? `${current.key} (${current.label})` : undefined
+                }
+                confirmLabel="Supprimer"
+                loading={deleteRole.isPending}
+                onConfirm={remove}
+                onCancel={() => setConfirmDelete(false)}
+            >
+                Le groupe et ses droits sont supprimés définitivement. Aucun
+                compte n'en fait partie. L'opération est enregistrée dans le
+                journal.
+            </ConfirmDialog>
         </div>
     );
 }

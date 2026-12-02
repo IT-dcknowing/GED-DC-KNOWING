@@ -96,6 +96,16 @@ class RoleController extends Controller
     }
 
     /**
+     * Suppression d'un groupe créé sur la plateforme ; refusée pour un rôle système ou un groupe qui a des membres.
+     */
+    public function destroy(Request $request, Role $role): JsonResponse
+    {
+        $this->roles->delete($role, $request->user());
+
+        return response()->json(['message' => 'Groupe supprimé.']);
+    }
+
+    /**
      * Membres d'un groupe ; un administrateur de compagnie ne voit que ceux de sa compagnie.
      */
     public function members(Request $request, Role $role): JsonResponse

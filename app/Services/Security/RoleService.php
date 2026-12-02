@@ -103,6 +103,37 @@ class RoleService
     }
 
     /**
+     * Supprime un groupe créé sur la plateforme. Un rôle système ne se supprime jamais ; un groupe qui a
+     * encore des membres non plus (toutes compagnies confondues), pour ne laisser aucun compte sans groupe.
+     */
+    public function delete(Role $role, User $actor): void
+    {
+        if ($role->is_system || RoleName::tryFrom($role->name) !== null) {
+            throw ValidationException::withMessages([
+                'role' => 'Un groupe système ne se supprime pas.',
+            ]);
+        }
+
+        $members = DB::table(config('permission.table_names.model_has_roles'))->where('role_id', $role->id)->count();
+        if ($members > 0) {
+            throw ValidationException::withMessages([
+                'role' => "Ce groupe a encore {$members} membre(s). Changez d'abord leur groupe, puis supprimez-le.",
+            ]);
+        }
+
+        $details = [
+            'role' => $role->name,
+            'label' => $role->label,
+            'permissions' => $role->permissions->pluck('name')->sort()->values()->all(),
+        ];
+
+        DB::transaction(fn () => $role->delete());
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $this->audit->log(AuditEvent::RoleDeleted, true, details: $details, actor: $actor);
+    }
+
+    /**
      * Habilitations supplémentaires d'un compte : permissions données en plus de celles de son groupe.
      *
      * @param  list<string>  $permissions

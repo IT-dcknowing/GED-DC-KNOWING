@@ -6,8 +6,9 @@ use App\Enums\AuditEvent;
 use App\Enums\RoleName;
 use App\Models\AuditLog;
 use App\Models\Client;
+use App\Models\Company;
 use App\Models\Department;
-use App\Models\Folder;
+use App\Models\User;
 use App\Services\Organisation\FolderService;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -88,7 +89,7 @@ class RoleManagementTest extends TestCase
             'name' => 'Assistante', 'email' => 'assistante@exemple.test', 'role' => 'assistant_compta', 'department_id' => $compta->id,
         ])->assertCreated()->assertJsonPath('data.role.label', 'Assistant comptable');
 
-        $assistant = \App\Models\User::where('email', 'assistante@exemple.test')->sole();
+        $assistant = User::where('email', 'assistante@exemple.test')->sole();
         // Le mot de passe temporaire serait à changer avant toute autre action.
         $assistant->forceFill(['must_change_password' => false])->save();
         $this->actingAs($assistant)->getJson('/api/v1/clients')->assertOk()
@@ -163,7 +164,7 @@ class RoleManagementTest extends TestCase
     public function test_members_are_listed_within_the_company(): void
     {
         $this->makeUser(RoleName::Auditor, ['name' => 'Auditeur Interne']);
-        $other = \App\Models\Company::create(['name' => 'AUTRE', 'slug' => 'autre', 'code' => 'AUT', 'is_active' => true]);
+        $other = Company::create(['name' => 'AUTRE', 'slug' => 'autre', 'code' => 'AUT', 'is_active' => true]);
         $this->makeUser(RoleName::Auditor, ['name' => 'Auditeur Autre', 'company_id' => $other->id]);
         $role = Role::findByName('auditeur', 'web');
 
@@ -200,5 +201,37 @@ class RoleManagementTest extends TestCase
         $this->assertSame('10 à 64 caractères', $rules['password_length']['value']);
         $this->assertStringContainsString('5 échecs', $rules['lockout']['value']);
         $this->assertStringContainsString('2 précédents', $rules['password_history']['value']);
+    }
+
+    public function test_a_custom_group_without_members_can_be_deleted_but_system_and_used_groups_cannot(): void
+    {
+        $platform = $this->makeUser(RoleName::SuperAdmin);
+        $id = $this->actingAs($platform)->postJson('/api/v1/admin/roles', [
+            'key' => 'assistant_compta', 'label' => 'Assistant comptable', 'scope' => 'departement', 'permissions' => ['documents.upload'],
+        ])->assertCreated()->json('data.id');
+
+        // Groupe utilisé : refus, aucun compte ne doit rester sans groupe.
+        $member = $this->makeUser(RoleName::Collaborator);
+        $member->syncRoles(['assistant_compta']);
+        $this->actingAs($platform)->deleteJson("/api/v1/admin/roles/{$id}")
+            ->assertUnprocessable()->assertJsonValidationErrors(['role' => '1 membre(s)']);
+
+        $member->syncRoles([RoleName::Collaborator->value]);
+        $this->actingAs($platform)->deleteJson("/api/v1/admin/roles/{$id}")->assertOk()->assertJsonPath('message', 'Groupe supprimé.');
+        $this->assertDatabaseMissing('roles', ['name' => 'assistant_compta']);
+        $log = AuditLog::query()->where('event', AuditEvent::RoleDeleted->value)->sole();
+        $this->assertSame('assistant_compta', $log->details['role']);
+        $this->assertSame(['documents.upload'], $log->details['permissions']);
+
+        // Rôle système : jamais supprimé.
+        $director = Role::findByName('directeur', 'web');
+        $this->actingAs($platform)->deleteJson("/api/v1/admin/roles/{$director->id}")
+            ->assertUnprocessable()->assertJsonValidationErrors(['role' => 'système']);
+        $this->assertDatabaseHas('roles', ['name' => 'directeur']);
+
+        // Réservé au Super Administrateur.
+        $other = Role::create(['name' => 'groupe_libre', 'guard_name' => 'web']);
+        $this->actingAs($this->makeUser(RoleName::CompanyAdmin))->deleteJson("/api/v1/admin/roles/{$other->id}")->assertForbidden();
+        $this->assertDatabaseHas('roles', ['name' => 'groupe_libre']);
     }
 }
