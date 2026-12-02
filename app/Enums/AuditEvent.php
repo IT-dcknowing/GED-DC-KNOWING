@@ -22,6 +22,7 @@ enum AuditEvent: string
     case UserPasswordReset = 'admin.user.password_reset';
     case UserUnlocked = 'admin.user.unlocked';
     case PrimaryTransferred = 'admin.user.primary_transferred';
+    case PlatformAdminPasswordSet = 'platform.admin.password_set';
     case DepartmentCreated = 'admin.department.created';
     case DepartmentUpdated = 'admin.department.updated';
     case DepartmentDeactivated = 'admin.department.deactivated';
@@ -96,6 +97,7 @@ enum AuditEvent: string
             self::UserActivated => 'Activation de compte',
             self::UserPasswordReset => 'Mot de passe temporaire régénéré',
             self::PrimaryTransferred => 'Transmission du compte principal',
+            self::PlatformAdminPasswordSet => 'Mot de passe du Super Administrateur défini sur le serveur',
             self::UserUnlocked => 'Déverrouillage de compte',
             self::DepartmentCreated => 'Création de département',
             self::DepartmentUpdated => 'Modification de département',
