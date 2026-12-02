@@ -36,7 +36,11 @@ const schema = z.object({
     phone: z.string().trim().max(40, 'Téléphone trop long (40 caractères maximum).'),
     email: z.union([z.literal(''), z.string().trim().pipe(z.email('Cette adresse e-mail n’est pas valide.'))]),
     contact_name: z.string().trim().max(120, 'Nom du contact trop long (120 caractères maximum).'),
-    department_ids: z.array(z.string()).min(1, 'Sélectionnez au moins un département de suivi (RG-02).'),
+    // 02/12/2026 : facultatif. Une seule case renvoie une valeur simple (ou false) : ramenée à une liste.
+    department_ids: z.preprocess(
+        (value) => (Array.isArray(value) ? value : typeof value === 'string' ? [value] : []),
+        z.array(z.string()),
+    ),
 });
 
 type FormInput = z.input<typeof schema>;
@@ -264,14 +268,14 @@ export function ClientFormDialog({ client, departments, onClose, onSaved }: Clie
                     className="mb-1"
                 >
                     <legend className="mb-[6px] block text-xs font-semibold tracking-[0.2px] text-ink-2">
-                        Départements associés *
+                        Départements associés (facultatif)
                     </legend>
                     <p id="client-departments-aide" className="mb-2 text-[11.5px] text-ink-3">
-                        Le même dossier est partagé entre les départements cochés (RG-02, RG-07).
+                        Le même dossier est partagé entre les départements cochés (RG-07). Sans département, le client est suivi par les comptes qui voient toute l’organisation.
                     </p>
                     {options.length === 0 ? (
                         <p className="text-[12.5px] text-ink-2">
-                            Aucun département actif n’est disponible. Créez-en un dans « Départements » avant d’ajouter un client.
+                            Aucun département actif. Le client peut être enregistré sans département et rattaché plus tard.
                         </p>
                     ) : (
                         <div className="grid gap-x-4 sm:grid-cols-2">

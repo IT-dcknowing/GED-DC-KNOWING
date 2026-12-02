@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Clients;
 
+use App\Models\Client;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -16,7 +17,7 @@ class StoreClientRequest extends FormRequest
     public function authorize(): bool
     {
         // Étape A : le droit est vérifié avant la validation (un compte de la plateforme reçoit un refus 403).
-        return (bool) $this->user()?->can('create', \App\Models\Client::class);
+        return (bool) $this->user()?->can('create', Client::class);
     }
 
     protected function prepareForValidation(): void
@@ -55,7 +56,8 @@ class StoreClientRequest extends FormRequest
             'email' => ['nullable', 'email', 'max:160'],
             'contact_name' => ['nullable', 'string', 'max:120'],
             'started_on' => ['nullable', 'date'],
-            'department_ids' => ['required', 'array', 'min:1'],
+            // 02/12/2026 : département de suivi facultatif.
+            'department_ids' => ['nullable', 'array'],
             'department_ids.*' => ['integer', 'distinct', Rule::exists('departments', 'id')->where('company_id', $this->user()?->company_id)],
         ];
     }
@@ -69,8 +71,6 @@ class StoreClientRequest extends FormRequest
             'code.prohibited' => 'Le code d\'un client est généré automatiquement : il ne peut pas être saisi.',
             'name.required' => 'Saisissez la dénomination du client.',
             'name.min' => 'La dénomination doit contenir au moins 3 caractères.',
-            'department_ids.required' => 'Sélectionnez au moins un département de suivi (RG-02).',
-            'department_ids.min' => 'Sélectionnez au moins un département de suivi (RG-02).',
             'department_ids.*.exists' => 'Ce département n\'existe pas.',
         ];
     }

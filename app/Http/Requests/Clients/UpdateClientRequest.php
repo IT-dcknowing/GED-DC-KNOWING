@@ -51,7 +51,7 @@ class UpdateClientRequest extends FormRequest
             'email' => ['sometimes', 'nullable', 'email', 'max:160'],
             'contact_name' => ['sometimes', 'nullable', 'string', 'max:120'],
             'started_on' => ['sometimes', 'nullable', 'date'],
-            'department_ids' => ['sometimes', 'required', 'array', 'min:1'],
+            'department_ids' => ['sometimes', 'nullable', 'array'],
             'department_ids.*' => ['integer', 'distinct', Rule::exists('departments', 'id')->where('company_id', $this->user()?->company_id)],
         ];
     }
@@ -65,8 +65,6 @@ class UpdateClientRequest extends FormRequest
             'code.prohibited' => 'Le code d\'un client n\'est pas modifiable après sa création.',
             'name.required' => 'Saisissez la dénomination du client.',
             'name.min' => 'La dénomination doit contenir au moins 3 caractères.',
-            'department_ids.required' => 'Sélectionnez au moins un département de suivi (RG-02).',
-            'department_ids.min' => 'Sélectionnez au moins un département de suivi (RG-02).',
             'department_ids.*.exists' => 'Ce département n\'existe pas.',
         ];
     }

@@ -9,7 +9,6 @@ use App\Models\Scopes\CompanyScope;
 use App\Models\User;
 use App\Services\Security\AuditLogger;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 /**
  * Gestion des clients (lot 2.1).
@@ -45,7 +44,7 @@ class ClientService
             ]);
             $client->forceFill(['created_by' => $actor->id])->save();
 
-            $client->departments()->sync($data['department_ids']);
+            $client->departments()->sync($this->departmentIds($data['department_ids'] ?? [], $actor));
 
             $folder = $this->folders->createForClient($client);
 
@@ -65,11 +64,30 @@ class ClientService
     }
 
     /**
+     * Départements de suivi (facultatifs depuis le 02/12/2026). Un client sans département est vu par
+     * les comptes qui voient toute la compagnie et par les accès nominatifs ; un compte limité à son
+     * département y rattache toujours le sien, pour ne pas perdre de vue le client qu'il enregistre.
+     *
+     * @param  array<int, int|string>|null  $ids
+     * @return list<int>
+     */
+    private function departmentIds(?array $ids, User $actor): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids ?? [])));
+
+        if ($ids === [] && $actor->hasDepartmentScope() && $actor->department_id !== null) {
+            $ids = [(int) $actor->department_id];
+        }
+
+        return $ids;
+    }
+
+    /**
      * @param  array<string, mixed>  $data
      */
     public function update(Client $client, array $data, User $actor): Client
     {
-        $details = DB::transaction(function () use ($client, $data) {
+        $details = DB::transaction(function () use ($client, $data, $actor) {
             $client->refresh();
             $previousDepartments = $client->departments()->orderBy('code')->pluck('code')->all();
 
@@ -82,7 +100,7 @@ class ClientService
             $departmentChanges = null;
 
             if (array_key_exists('department_ids', $data)) {
-                $client->departments()->sync($data['department_ids']);
+                $client->departments()->sync($this->departmentIds($data['department_ids'] ?? [], $actor));
                 $currentDepartments = $client->departments()->orderBy('code')->pluck('code')->all();
 
                 if ($currentDepartments !== $previousDepartments) {

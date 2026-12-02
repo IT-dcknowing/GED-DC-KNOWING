@@ -198,8 +198,8 @@ class ClientManagementTest extends TestCase
                 'name' => 'au moins 3 caractères',
                 'email' => 'adresse e-mail valide',
                 'code' => 'généré automatiquement',
-                'department_ids' => 'au moins un département',
-            ]);
+            ])
+            ->assertJsonMissingValidationErrors(['department_ids']);
 
         $this->nextRequest();
         $this->actingAs($admin)->postJson('/api/v1/clients', [
@@ -264,11 +264,43 @@ class ClientManagementTest extends TestCase
             ->assertJsonValidationErrors(['code' => 'pas modifiable']);
 
         $this->nextRequest();
+        // 02/12/2026 : département de suivi facultatif, il peut être retiré.
         $this->actingAs($admin)->patchJson("/api/v1/clients/{$client->id}", ['department_ids' => []])
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors(['department_ids' => 'au moins un département']);
+            ->assertOk()
+            ->assertJsonCount(0, 'data.departments');
 
         $this->assertSame('CLI-0001', $client->fresh()->code);
+    }
+
+    public function test_a_client_can_be_created_without_department(): void
+    {
+        $admin = $this->makeUser(RoleName::CompanyAdmin);
+
+        $id = $this->actingAs($admin)->postJson('/api/v1/clients', ['name' => 'Client sans département'])
+            ->assertCreated()
+            ->assertJsonCount(0, 'data.departments')
+            ->json('data.id');
+        $this->assertSame([], AuditLog::where('event', AuditEvent::ClientCreated)->sole()->details['departments']);
+
+        // Vu par les comptes qui voient toute la compagnie, pas par un département.
+        $this->newBrowser();
+        $this->actingAs($this->makeUser(RoleName::Director))->getJson("/api/v1/clients/{$id}")->assertOk();
+        $this->newBrowser();
+        $this->actingAs($this->makeUser(RoleName::Collaborator, ['department_id' => $this->compta->id]))->getJson("/api/v1/clients/{$id}")->assertForbidden();
+    }
+
+    public function test_an_account_limited_to_its_department_keeps_sight_of_the_client_it_creates(): void
+    {
+        $collaborator = $this->makeUser(RoleName::Collaborator, ['department_id' => $this->compta->id]);
+        $collaborator->givePermissionTo('clients.manage');
+
+        $id = $this->actingAs($collaborator)->postJson('/api/v1/clients', ['name' => 'Client du collaborateur'])
+            ->assertCreated()
+            ->assertJsonPath('data.departments.0.code', 'DEP-01')
+            ->json('data.id');
+
+        $this->nextRequest();
+        $this->actingAs($collaborator)->getJson("/api/v1/clients/{$id}")->assertOk();
     }
 
     public function test_an_unchanged_update_is_not_journaled(): void

@@ -185,7 +185,7 @@ Livré et publié le 25/11/2026. Décisions C1 à C4 : voir `docs/DECISIONS.md`.
   - rattachement aux départements ;
   - aucune route de suppression : un client sera radié au lot 5.2, avec conservation de son code.
 - **Code (C2, C4) :** généré par le serveur au format `CLI-0001`, refusé en entrée, jamais modifiable.
-- **Champs obligatoires (C1) :** dénomination de 3 à 160 caractères et au moins un département ; les autres champs restent facultatifs. La dénomination est enregistrée en majuscules.
+- **Champs obligatoires (C1) :** dénomination de 3 à 160 caractères ; les autres champs restent facultatifs, y compris les départements de suivi depuis le 02/12/2026 (un client sans département est suivi par les comptes qui voient toute la compagnie ; un compte limité à son département y rattache le sien). La dénomination est enregistrée en majuscules.
 - **Visibilité (C3, Q-14 provisoire) :** Super Administrateur, Directeur et Responsable GED voient tout le cabinet ; Responsable de Département et Collaborateur voient les clients de leur département ; Stagiaire et Auditeur ne voient aucun client avant le lot 2.4.
 - **Journal :** `admin.client.created` et `admin.client.updated`, avec l'auteur, le client et les changements.
 - **Écran associé :** `/clients`, dans le groupe « Documents » du menu. Tableau Code, Client, Départements associés, Documents, Dernière activité et Actions ; recherche, filtre département, formulaire de création et de modification, fiche détaillée. Les compteurs de documents et la dernière activité restent à « — » tant que le lot 3 n'existe pas.

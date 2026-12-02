@@ -18,7 +18,8 @@ use Throwable;
  * Chaque famille obéit à son interrupteur des Paramètres (notify.*). Une notification ne fait
  * jamais échouer l'action qui la déclenche, et l'auteur de l'action n'est jamais notifié.
  *
- * - N1 dépôt soumis : Responsables des départements qui suivent le client ; Espace Cabinet : Directeur.
+ * - N1 dépôt soumis : Responsables des départements qui suivent le client (Directeur pour un client
+ *   sans département) ; Espace Cabinet : Directeur.
  * - Validation, rejet : le déposant.
  * - N2 archivage : proposition aux comptes qui confirment ; confirmation, refus, retrait à l'auteur
  *   de la proposition ; réouverture au Directeur et au Responsable GED.
@@ -35,7 +36,7 @@ class NotificationService
             $recipients = $serviceId !== null
                 // Entreprise (02/12/2026) : le responsable du service du dossier.
                 ? $this->companyUsers((int) $document->company_id)->role(RoleName::DepartmentManager->value)->where('department_id', $serviceId)->get()
-                : ($document->space === 'cabinet'
+                : ($document->space === 'cabinet' || ($document->client !== null && ! $document->client->departments()->exists())
                 ? $this->companyUsers((int) $document->company_id)->role(RoleName::Director->value)->get()
                 : $this->companyUsers((int) $document->company_id)->role(RoleName::DepartmentManager->value)
                     ->whereIn('department_id', $document->client?->departments()->pluck('departments.id') ?? collect())
