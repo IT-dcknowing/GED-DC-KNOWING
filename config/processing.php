@@ -50,6 +50,9 @@ return [
     'max_text_bytes' => (int) env('GED_MAX_TEXT_BYTES', 2 * 1024 * 1024),
     'max_tokens' => (int) env('GED_MAX_TOKENS', 20000),
 
+    // Hébergement sans processus permanent (cPanel) : file vidée chaque minute par le planificateur.
+    'queue_via_scheduler' => (bool) env('GED_QUEUE_VIA_SCHEDULER', false),
+
     // Taille maximale d'un fichier lu en mémoire pour l'extraction de texte (PDF, texte).
     'max_parse_bytes' => (int) env('GED_MAX_PARSE_BYTES', 50 * 1024 * 1024),
 ];
