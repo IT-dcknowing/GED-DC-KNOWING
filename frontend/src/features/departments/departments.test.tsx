@@ -128,31 +128,31 @@ describe('accès au module (D1)', () => {
 });
 
 describe('gestion par le Super Administrateur', () => {
-    it('crée un département avec un code mis en majuscules', async () => {
-        vi.mocked(createDepartment).mockResolvedValue({ ...COMPTA, id: 3, code: 'DEP-03', name: 'Social et Paie' });
+    it('crée un département dont le code est généré à partir du nom', async () => {
+        vi.mocked(createDepartment).mockResolvedValue({ ...COMPTA, id: 3, code: 'SOC-01', name: 'Social et Paie' });
         renderApp(PATH);
 
         await userEvent.click(await screen.findByRole('button', { name: 'Nouveau département' }, LAZY));
         const dialog = await screen.findByRole('dialog', { name: 'Nouveau département' });
-        await userEvent.type(within(dialog).getByLabelText('Code'), 'dep-03');
+        expect(within(dialog).queryByLabelText('Code')).not.toBeInTheDocument();
         await userEvent.type(within(dialog).getByLabelText('Nom du département'), 'Social et Paie');
+        expect(within(dialog).getByText(/SOC-01, ou le numéro suivant/)).toBeInTheDocument();
         expect(within(dialog).queryByLabelText('Responsable')).not.toBeInTheDocument();
         await userEvent.click(within(dialog).getByRole('button', { name: 'Créer le département' }));
 
-        await waitFor(() => expect(createDepartment).toHaveBeenCalledWith({ code: 'DEP-03', name: 'Social et Paie' }));
+        await waitFor(() => expect(createDepartment).toHaveBeenCalledWith({ name: 'Social et Paie' }));
         expect(await screen.findByText('Département créé')).toBeInTheDocument();
     }, 15000);
 
-    it('refuse un code mal formé sans appeler le serveur (D7)', async () => {
+    it('refuse un nom trop court sans appeler le serveur', async () => {
         renderApp(PATH);
 
         await userEvent.click(await screen.findByRole('button', { name: 'Nouveau département' }, LAZY));
         const dialog = await screen.findByRole('dialog', { name: 'Nouveau département' });
-        await userEvent.type(within(dialog).getByLabelText('Code'), 'DEP_03');
-        await userEvent.type(within(dialog).getByLabelText('Nom du département'), 'Social');
+        await userEvent.type(within(dialog).getByLabelText('Nom du département'), 'S');
         await userEvent.click(within(dialog).getByRole('button', { name: 'Créer le département' }));
 
-        expect(await within(dialog).findByText('Lettres majuscules, chiffres et tirets uniquement (ex. DEP-01).')).toBeInTheDocument();
+        expect(await within(dialog).findByText('Saisissez le nom du département (2 caractères minimum).')).toBeInTheDocument();
         expect(createDepartment).not.toHaveBeenCalled();
     }, 15000);
 

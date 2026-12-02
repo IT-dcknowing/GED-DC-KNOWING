@@ -1,22 +1,37 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
-import { Building, FileText, HardDrive, Hash, Landmark, Mail, MapPin, Phone, Save } from 'lucide-react';
+import { BadgeCheck, Building, FileText, HardDrive, Hash, Landmark, Mail, MapPin, Phone, Save, Scale, UserRound } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 
-import { removeCompanyLogo, uploadCompanyLogo, type Company, type CompanyPayload } from '@/api/companies';
+import type { OrganizationType } from '@/api/auth';
+import {
+    ORGANIZATION_TYPES,
+    removeCompanyLogo,
+    removeCompanyStamp,
+    uploadCompanyLogo,
+    uploadCompanyStamp,
+    type Company,
+    type CompanyPayload,
+} from '@/api/companies';
 import { FormAlert } from '@/components/form/FormAlert';
 import { IconInput } from '@/components/form/IconInput';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { LogoUploader } from '@/features/admin/companies/LogoUploader';
 import { useCreateCompany, useUpdateCompany } from '@/features/admin/companies/useCompaniesModule';
+import { codeHint } from '@/lib/codes';
 import { applyServerErrors } from '@/lib/serverErrors';
 
 const schema = z.object({
     code: z.string().trim(),
+    type: z.string(),
     name: z.string().trim().min(2, 'Saisissez le nom de la compagnie (2 caractères minimum).').max(160, 'Nom trop long (160 caractères maximum).'),
+    short_name: z.string().trim().max(30, 'Sigle trop long (30 caractères maximum).'),
+    legal_form: z.string().trim().max(60, 'Forme juridique trop longue (60 caractères maximum).'),
+    signatory_name: z.string().trim().max(120, 'Nom du signataire trop long (120 caractères maximum).'),
+    signatory_title: z.string().trim().max(120, 'Fonction du signataire trop longue (120 caractères maximum).'),
     rccm: z.string().trim().max(60, 'RCCM trop long (60 caractères maximum).'),
     dfe: z.string().trim().max(60, 'Numéro DFÉ trop long (60 caractères maximum).'),
     address: z.string().trim().max(255, 'Adresse trop longue (255 caractères maximum).'),
@@ -28,7 +43,7 @@ const schema = z.object({
 
 type FormValues = z.infer<typeof schema>;
 
-const FIELDS = ['code', 'name', 'rccm', 'dfe', 'address', 'phone', 'email', 'storage_quota_gb'] as const;
+const FIELDS = ['type', 'name', 'short_name', 'legal_form', 'rccm', 'dfe', 'address', 'phone', 'email', 'signatory_name', 'signatory_title', 'storage_quota_gb'] as const;
 
 type CompanyFormDialogProps = {
     /** undefined : fenêtre fermée ; null : création ; compagnie : modification. */
@@ -41,7 +56,7 @@ function blankToNull(value: string): string | null {
     return value.trim() === '' ? null : value.trim();
 }
 
-/** Création ou modification d'une compagnie (étape A). Le code est saisi une fois, puis figé. */
+/** Création ou modification d'une compagnie (étape A). Le code est généré à partir du nom (02/12/2026), puis figé. */
 export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDialogProps) {
     const open = company !== undefined;
     const editing = company ?? null;
@@ -49,6 +64,7 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
     const updateMutation = useUpdateCompany();
     const [serverError, setServerError] = useState<string | null>(null);
     const [logoUrl, setLogoUrl] = useState<string | null>(null);
+    const [stampUrl, setStampUrl] = useState<string | null>(null);
     const queryClient = useQueryClient();
 
     const {
@@ -56,6 +72,7 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
         handleSubmit,
         reset,
         setError,
+        watch,
         formState: { errors },
     } = useForm<FormValues>({ resolver: zodResolver(schema) });
 
@@ -63,9 +80,15 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
         if (!open) return;
         setServerError(null);
         setLogoUrl(editing?.logo_url ?? null);
+        setStampUrl(editing?.stamp_url ?? null);
         reset({
             code: editing?.code ?? '',
+            type: editing?.type ?? '',
             name: editing?.name ?? '',
+            short_name: editing?.short_name ?? '',
+            legal_form: editing?.legal_form ?? '',
+            signatory_name: editing?.signatory_name ?? '',
+            signatory_title: editing?.signatory_title ?? '',
             rccm: editing?.rccm ?? '',
             dfe: editing?.dfe ?? '',
             address: editing?.address ?? '',
@@ -76,17 +99,22 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
     }, [open, editing, reset]);
 
     const pending = createMutation.isPending || updateMutation.isPending;
+    const selectedType = watch('type');
 
     const onSubmit = handleSubmit((values) => {
         setServerError(null);
 
-        if (!editing && !/^[A-Za-z0-9]{2,10}$/.test(values.code)) {
-            setError('code', { type: 'manual', message: 'Le code contient 2 à 10 lettres ou chiffres (ex. DCK).' });
+        if (!editing && !ORGANIZATION_TYPES.some((t) => t.value === values.type)) {
+            setError('type', { type: 'manual', message: 'Choisissez le type d’organisation : Cabinet ou Entreprise.' });
             return;
         }
 
         const payload: CompanyPayload = {
             name: values.name,
+            short_name: blankToNull(values.short_name),
+            legal_form: blankToNull(values.legal_form),
+            signatory_name: blankToNull(values.signatory_name),
+            signatory_title: blankToNull(values.signatory_title),
             rccm: blankToNull(values.rccm),
             dfe: blankToNull(values.dfe),
             address: blankToNull(values.address),
@@ -99,7 +127,7 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
         if (editing) {
             updateMutation.mutate({ id: editing.id, payload }, { onSuccess: (saved) => onSaved(saved, false), onError });
         } else {
-            createMutation.mutate({ ...payload, code: values.code.toUpperCase() }, { onSuccess: (saved) => onSaved(saved, true), onError });
+            createMutation.mutate({ ...payload, type: values.type as OrganizationType }, { onSuccess: (saved) => onSaved(saved, true), onError });
         }
     });
 
@@ -129,22 +157,54 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
 
                 <FormAlert tone="info">
                     {editing
-                        ? 'Le code de la compagnie est définitif et ne peut pas être modifié.'
-                        : 'La compagnie reçoit son arborescence (00_DIRECTION à 99_ARCHIVES) et la liste type des types documentaires. Créez ensuite son administrateur.'}
+                        ? 'Le code et le type de l’organisation sont définitifs et ne peuvent pas être modifiés.'
+                        : selectedType === 'entreprise'
+                          ? 'L’entreprise reçoit son Espace Entreprise, ses services par défaut (Direction générale, Finances, RH, Commercial, Juridique, Achats) et ses types documentaires. Créez ensuite son administrateur.'
+                          : 'L’organisation reçoit l’arborescence et les types documentaires de son type. Créez ensuite son administrateur.'}
                 </FormAlert>
 
-                <div className="grid gap-x-3 sm:grid-cols-[180px_1fr]">
-                    <IconInput
-                        label="Code *"
-                        icon={Hash}
-                        placeholder="Ex. DCK"
-                        maxLength={10}
-                        disabled={editing !== null}
-                        style={{ textTransform: 'uppercase' }}
-                        error={errors.code?.message}
-                        {...register('code')}
-                    />
-                    <IconInput label="Nom de la compagnie *" icon={Building} placeholder="Ex. DC-KNOWING" data-autofocus error={errors.name?.message} {...register('name')} />
+                <fieldset className="mb-3.5" aria-describedby={errors.type ? 'company-type-error' : undefined}>
+                    <legend className="mb-[5px] text-xs font-semibold text-ink-2">Type d’organisation *</legend>
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                        {ORGANIZATION_TYPES.map((option) => {
+                            const checked = selectedType === option.value;
+
+                            return (
+                                <label
+                                    key={option.value}
+                                    className={`flex items-start gap-2.5 rounded-[10px] border px-3 py-2.5 text-[13px] ${checked ? 'border-or bg-sable' : 'border-line-soft bg-white'} ${editing ? 'cursor-not-allowed opacity-70' : 'cursor-pointer hover:border-contour'}`}
+                                >
+                                    <input type="radio" value={option.value} className="mt-0.5 size-4 accent-or" disabled={editing !== null} {...register('type')} />
+                                    <span>
+                                        <span className="block font-semibold text-ink">{option.label}</span>
+                                        <span className="block text-[12px] leading-snug text-ink-3">{option.description}</span>
+                                    </span>
+                                </label>
+                            );
+                        })}
+                    </div>
+                    {errors.type?.message && (
+                        <p id="company-type-error" role="alert" className="mt-1 text-xs text-danger">
+                            {errors.type.message}
+                        </p>
+                    )}
+                </fieldset>
+
+                {editing ? (
+                    <div className="grid gap-x-3 sm:grid-cols-[180px_1fr]">
+                        <IconInput label="Code" icon={Hash} value={editing.code} disabled readOnly />
+                        <IconInput label="Nom de la compagnie *" icon={Building} placeholder="Ex. ACME Industries" data-autofocus error={errors.name?.message} {...register('name')} />
+                    </div>
+                ) : (
+                    <>
+                        <IconInput label="Nom de la compagnie *" icon={Building} placeholder="Ex. ABS Corporation" data-autofocus error={errors.name?.message} {...register('name')} />
+                        <p className="-mt-2 mb-3.5 text-[11.5px] text-ink-3">Code : {codeHint(watch('name') ?? '')}</p>
+                    </>
+                )}
+
+                <div className="grid gap-x-3 sm:grid-cols-2">
+                    <IconInput label="Sigle" icon={BadgeCheck} placeholder="Ex. ACME" error={errors.short_name?.message} {...register('short_name')} />
+                    <IconInput label="Forme juridique" icon={Scale} placeholder="Ex. SARL, SA, SAS" error={errors.legal_form?.message} {...register('legal_form')} />
                 </div>
 
                 <div className="grid gap-x-3 sm:grid-cols-2">
@@ -157,6 +217,11 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
                 <div className="grid gap-x-3 sm:grid-cols-2">
                     <IconInput label="Téléphone" icon={Phone} error={errors.phone?.message} {...register('phone')} />
                     <IconInput label="E-mail" icon={Mail} type="email" error={errors.email?.message} {...register('email')} />
+                </div>
+
+                <div className="grid gap-x-3 sm:grid-cols-2">
+                    <IconInput label="Signataire" icon={UserRound} placeholder="Nom et prénom" error={errors.signatory_name?.message} {...register('signatory_name')} />
+                    <IconInput label="Fonction du signataire" icon={BadgeCheck} placeholder="Ex. Directeur général" error={errors.signatory_title?.message} {...register('signatory_title')} />
                 </div>
 
                 <div className="grid gap-x-3 sm:grid-cols-2">
@@ -183,6 +248,23 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
                         onRemove={async () => {
                             await removeCompanyLogo(editing.id);
                             setLogoUrl(null);
+                        }}
+                        onChanged={() => void queryClient.invalidateQueries({ queryKey: ['companies'] })}
+                    />
+                </section>
+            )}
+
+            {editing && (
+                <section aria-label="Cachet de la compagnie" className="mt-3.5 border-t border-line-soft pt-3.5">
+                    <h3 className="mb-1 text-[11px] font-extrabold tracking-[1px] text-ebene uppercase">Cachet de la compagnie</h3>
+                    <p className="mb-2.5 text-[12px] text-ink-3">Visible uniquement par le Super Administrateur et l’Administrateur de l’organisation.</p>
+                    <LogoUploader
+                        noun="cachet"
+                        currentUrl={stampUrl}
+                        onUpload={async (file) => setStampUrl(await uploadCompanyStamp(editing.id, file))}
+                        onRemove={async () => {
+                            await removeCompanyStamp(editing.id);
+                            setStampUrl(null);
                         }}
                         onChanged={() => void queryClient.invalidateQueries({ queryKey: ['companies'] })}
                     />

@@ -3,7 +3,7 @@
 namespace App\Services\Organisation;
 
 use App\Enums\AuditEvent;
-use App\Enums\FolderKind;
+use App\Jobs\ProcessDocumentVersion;
 use App\Models\Client;
 use App\Models\Document;
 use App\Models\DocumentDecision;
@@ -11,7 +11,6 @@ use App\Models\DocumentType;
 use App\Models\DocumentVersion;
 use App\Models\Folder;
 use App\Models\User;
-use App\Jobs\ProcessDocumentVersion;
 use App\Services\Documents\Crypto\DocumentCipher;
 use App\Services\Documents\Processing\ScanResult;
 use App\Services\Documents\Processing\VirusScanner;
@@ -51,6 +50,11 @@ class DocumentService
      */
     public function resolveTarget(array $data, User $actor): Folder
     {
+        // Espace des clients : réservé aux cabinets (02/12/2026).
+        if (($data['space'] ?? null) === 'client' && ! $actor->hasOrganizationModule('clients')) {
+            throw ValidationException::withMessages(['space' => 'Une entreprise dépose ses documents dans l\'Espace Entreprise.']);
+        }
+
         $type = DocumentType::query()->findOrFail($data['document_type_id']);
 
         if (! $type->is_active) {
@@ -102,7 +106,7 @@ class DocumentService
     public function deposit(Folder $folder, array $files, array $data, User $actor): array
     {
         $type = DocumentType::query()->findOrFail($data['document_type_id']);
-        $owner = $folder->isCabinet() ? DocumentNamingService::CABINET_OWNER : (string) $folder->client?->code;
+        $owner = $folder->isCabinet() ? DocumentNamingService::internalOwner((int) $folder->company_id) : (string) $folder->client?->code;
 
         // Dépôt multiple désactivé dans les Paramètres (S3) : un fichier à la fois.
         if (count($files) > 1 && ! $this->settings->get('deposit.multiple', (int) $folder->company_id)) {
@@ -421,7 +425,7 @@ class DocumentService
             }
         }
 
-        $owner = $folder->isCabinet() ? DocumentNamingService::CABINET_OWNER : (string) $document->client?->code;
+        $owner = $folder->isCabinet() ? DocumentNamingService::internalOwner((int) $folder->company_id) : (string) $document->client?->code;
         $extension = $document->currentVersion?->extension ?? pathinfo($document->stored_name, PATHINFO_EXTENSION);
         $name = $this->naming->name($next['document_date'], $owner, (string) $document->type?->code, $next['tiers'], $next['label'], $extension);
         $next['name'] = $name === $document->stored_name ? $name : $this->uniqueName($folder, $name, $document->id);

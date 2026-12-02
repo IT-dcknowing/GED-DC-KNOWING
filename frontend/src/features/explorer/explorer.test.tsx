@@ -156,6 +156,20 @@ describe('Explorateur documentaire', () => {
         expect(screen.getAllByRole('link', { name: 'Explorateur documentaire' })[0]).toHaveAttribute('href', PATH);
     }, 20000);
 
+    it('ne présente que l’Espace Entreprise à une entreprise', async () => {
+        vi.mocked(fetchCurrentUser).mockResolvedValue({
+            ...USER,
+            company: { id: 2, code: 'ACME', name: 'ACME Industries', type: 'entreprise', modules: ['services'], internal_space_label: 'Espace Entreprise' },
+        });
+        vi.mocked(listExplorerClients).mockResolvedValue({ clients: [], cabinet: true });
+        renderApp(PATH);
+
+        expect(await screen.findByRole('tab', { name: 'Espace Entreprise' }, LAZY)).toHaveAttribute('aria-selected', 'true');
+        expect(screen.queryByRole('tab', { name: /Espace Clients/ })).not.toBeInTheDocument();
+        expect(screen.queryByRole('tab', { name: 'Espace Cabinet' })).not.toBeInTheDocument();
+        await waitFor(() => expect(fetchTree).toHaveBeenCalledWith('cabinet', null));
+    }, 20000);
+
     it('ouvre une rubrique, affiche ses documents et la fiche du document', async () => {
         const user = userEvent.setup();
         renderApp(PATH);

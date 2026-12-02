@@ -5,28 +5,29 @@ use App\Http\Controllers\Api\V1\Admin\AuditLogController;
 use App\Http\Controllers\Api\V1\Admin\ReferenceController;
 use App\Http\Controllers\Api\V1\Admin\RoleController;
 use App\Http\Controllers\Api\V1\Admin\UserController;
+use App\Http\Controllers\Api\V1\ArchiveController;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\BulkDocumentController;
 use App\Http\Controllers\Api\V1\ClientController;
 use App\Http\Controllers\Api\V1\CompanyController;
+use App\Http\Controllers\Api\V1\CompanyIdentityController;
 use App\Http\Controllers\Api\V1\CompanyLogoController;
 use App\Http\Controllers\Api\V1\DashboardController;
+use App\Http\Controllers\Api\V1\DelegationController;
 use App\Http\Controllers\Api\V1\DepartmentController;
-use App\Http\Controllers\Api\V1\BulkDocumentController;
 use App\Http\Controllers\Api\V1\DocumentController;
 use App\Http\Controllers\Api\V1\DocumentTypeController;
 use App\Http\Controllers\Api\V1\ExerciseController;
-use App\Http\Controllers\Api\V1\ArchiveController;
 use App\Http\Controllers\Api\V1\ExplorerController;
+use App\Http\Controllers\Api\V1\FolderController;
+use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\NotificationController;
+use App\Http\Controllers\Api\V1\PasswordController;
+use App\Http\Controllers\Api\V1\PasswordResetController;
 use App\Http\Controllers\Api\V1\PermanentFolderController;
 use App\Http\Controllers\Api\V1\SearchController;
 use App\Http\Controllers\Api\V1\SettingsController;
 use App\Http\Controllers\Api\V1\ValidationController;
-use App\Http\Controllers\Api\V1\FolderController;
-use App\Http\Controllers\Api\V1\HealthController;
-use App\Http\Controllers\Api\V1\DelegationController;
-use App\Http\Controllers\Api\V1\PasswordController;
-use App\Http\Controllers\Api\V1\PasswordResetController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->name('api.v1.')->group(function () {
@@ -53,7 +54,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     | Routes protégées : session valide, compte actif, mot de passe à jour,
     | puis permission propre à chaque route (règle E4).
     */
-    Route::middleware(['auth:sanctum', 'account.active', 'password.changed'])->group(function () {
+    Route::middleware(['auth:sanctum', 'account.active', 'password.changed', 'organization.modules'])->group(function () {
         /*
         | Départements (lot 1.3). Consultation selon le rôle (DepartmentPolicy, décision D1) ;
         | écriture avec la permission departments.manage (D2), vérifiée aussi par la Policy.
@@ -213,11 +214,18 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::middleware('permission:roles.manage')->group(function () {
                 Route::post('/roles', [RoleController::class, 'store'])->name('roles.store');
                 Route::patch('/roles/{role}', [RoleController::class, 'update'])->name('roles.update');
+                Route::delete('/roles/{role}', [RoleController::class, 'destroy'])->name('roles.destroy');
             });
 
             Route::put('/users/{user}/permissions', [RoleController::class, 'updateUserPermissions'])
                 ->middleware('permission:habilitations.manage')
                 ->name('users.permissions');
+
+            // Droits des groupes propres à l'organisation du compte (02/12/2026).
+            Route::middleware('permission:habilitations.manage')->group(function () {
+                Route::put('/roles/{role}/organisation', [RoleController::class, 'customize'])->name('roles.organisation.update');
+                Route::delete('/roles/{role}/organisation', [RoleController::class, 'resetCustomization'])->name('roles.organisation.reset');
+            });
 
             Route::middleware('permission:access-grants.manage')->group(function () {
                 Route::get('/access-grants', [AccessGrantController::class, 'index'])->name('access-grants.index');
@@ -250,6 +258,10 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::get('/companies/{company}/logo', [CompanyLogoController::class, 'show'])->name('companies.logo.show');
             Route::post('/companies/{company}/logo', [CompanyLogoController::class, 'update'])->name('companies.logo.update');
             Route::delete('/companies/{company}/logo', [CompanyLogoController::class, 'destroy'])->name('companies.logo.destroy');
+            // Fiche d'identité (02/12/2026) : cachet de chaque organisation.
+            Route::get('/companies/{company}/stamp', [CompanyIdentityController::class, 'showStamp'])->name('companies.stamp.show');
+            Route::post('/companies/{company}/stamp', [CompanyIdentityController::class, 'updateStamp'])->name('companies.stamp.update');
+            Route::delete('/companies/{company}/stamp', [CompanyIdentityController::class, 'destroyStamp'])->name('companies.stamp.destroy');
         });
 
         /*
@@ -260,6 +272,12 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::middleware('permission:settings.manage')->group(function () {
             Route::post('/company/logo', [CompanyLogoController::class, 'updateOwn'])->name('company.logo.update');
             Route::delete('/company/logo', [CompanyLogoController::class, 'destroyOwn'])->name('company.logo.destroy');
+            // Fiche d'identité de mon organisation (02/12/2026) ; le cachet n'est servi qu'à l'Administrateur.
+            Route::get('/company/identity', [CompanyIdentityController::class, 'show'])->name('company.identity.show');
+            Route::patch('/company/identity', [CompanyIdentityController::class, 'update'])->name('company.identity.update');
+            Route::get('/company/stamp', [CompanyIdentityController::class, 'showOwnStamp'])->name('company.stamp.show');
+            Route::post('/company/stamp', [CompanyIdentityController::class, 'updateOwnStamp'])->name('company.stamp.update');
+            Route::delete('/company/stamp', [CompanyIdentityController::class, 'destroyOwnStamp'])->name('company.stamp.destroy');
         });
 
         /*

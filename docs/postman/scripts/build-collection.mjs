@@ -843,7 +843,7 @@ const clients = folder(
                 status(422),
                 fieldError('name', 'au moins 3 caractères'),
                 fieldError('code', 'généré automatiquement'),
-                fieldError('department_ids', 'au moins un département'),
+                test('Département facultatif (02/12/2026) : aucune erreur sur department_ids', "    pm.expect(pm.response.json().errors).to.not.have.property('department_ids');"),
             ].join('\n'),
         }),
         request('CLI.04 Création refusée : département inconnu (C1)', 'POST', '/api/v1/clients', {
@@ -1498,7 +1498,7 @@ const companies = folder(
             ].join('\n'),
         }),
         request('MC.03 Création d\'une compagnie', 'POST', '/api/v1/companies', {
-            body: { code: '{{mc_code}}', name: 'POSTMAN COMPAGNIE {{mc_code}}', email: 'contact@postman.test' },
+            body: { code: '{{mc_code}}', name: 'POSTMAN COMPAGNIE {{mc_code}}', type: 'cabinet', email: 'contact@postman.test' },
             tests: [
                 status(201),
                 test('Compagnie active, code en majuscules', [
@@ -1506,14 +1506,20 @@ const companies = folder(
                     "    pm.expect(c.code).to.eql(pm.collectionVariables.get('mc_code'));",
                     '    pm.expect(c.is_active).to.eql(true);',
                     '    pm.expect(c.users_count).to.eql(0);',
+                    "    pm.expect(c.type).to.eql('cabinet');",
+                    "    pm.expect(c.type_label).to.eql('Cabinet');",
                     "    pm.collectionVariables.set('mc_company_id', c.id);",
                 ].join('\n')),
                 message('arborescence'),
             ].join('\n'),
         }),
         request('MC.04 Refus d\'un code déjà utilisé', 'POST', '/api/v1/companies', {
-            body: { code: 'DCK', name: 'POSTMAN DOUBLON' },
+            body: { code: 'DCK', name: 'POSTMAN DOUBLON', type: 'cabinet' },
             tests: [status(422), fieldError('code', 'déjà ce code')].join('\n'),
+        }),
+        request('MC.04b Refus d\'une compagnie sans type', 'POST', '/api/v1/companies', {
+            body: { code: 'PMNOTYPE', name: 'POSTMAN SANS TYPE' },
+            tests: [status(422), test('Erreur sur le type d\'organisation', '    pm.expect(pm.response.json().errors).to.have.property("type");')].join('\n'),
         }),
         request('MC.05 Le code d\'une compagnie est définitif', 'PATCH', '/api/v1/companies/{{mc_company_id}}', {
             body: { code: 'AUTRE' },

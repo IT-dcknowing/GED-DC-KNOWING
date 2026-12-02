@@ -47,7 +47,7 @@ class SettingsController extends Controller
             'categories' => DocumentCategory::query()->withCount('types')->orderBy('name')->get()
                 ->map(fn (DocumentCategory $c) => ['id' => $c->id, 'code' => $c->code, 'name' => $c->name, 'types' => (int) $c->types_count]),
             'types' => DocumentTypeResource::collection(DocumentType::query()->with('category')->orderBy('space')->orderBy('position')->orderBy('code')->get())->resolve($request),
-            'targets' => DocumentTree::targets(),
+            'targets' => DocumentTree::targets($user->company?->organizationType()),
             'naming' => [
                 'pattern' => 'AAAA-MM-JJ_PROPRIETAIRE_TYPE_TIERS_LIBELLE.ext',
                 'rules' => 'Propriétaire : code du client, ou CAB pour l\'Espace Cabinet. Tiers : « Divers » s\'il n\'est pas renseigné. Accents translittérés, espaces remplacés par des tirets ; suffixe « -2 » si le nom existe déjà dans le dossier (X4).',

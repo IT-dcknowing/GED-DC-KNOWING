@@ -5,7 +5,7 @@ import { apiErrorMessage } from '@/api/client';
 import { Button } from '@/components/ui/Button';
 import { FullPageStatus } from '@/components/ui/FullPageStatus';
 import { AccessDeniedPage } from '@/features/errors/AccessDeniedPage';
-import { hasPermission, useCurrentUser } from '@/features/auth/useAuth';
+import { hasOrganizationModule, hasPermission, useCurrentUser } from '@/features/auth/useAuth';
 
 /*
 | Gardes de navigation. Elles améliorent l'expérience mais ne protègent rien à elles seules :
@@ -72,4 +72,16 @@ export function RequirePermission({ permission, children }: { permission: string
     if (isPending) return <FullPageStatus />;
 
     return hasPermission(user, permission) ? children : <AccessDeniedPage />;
+}
+
+/**
+ * Module du type d'organisation (02/12/2026) : une entreprise n'a ni clients, ni exercices, ni dossiers
+ * permanents, ni archives. Le serveur refuse aussi (MODULE_UNAVAILABLE).
+ */
+export function RequireModule({ module }: { module: string }) {
+    const { data: user, isPending } = useCurrentUser();
+
+    if (isPending) return <FullPageStatus />;
+
+    return hasOrganizationModule(user, module) ? <Outlet /> : <AccessDeniedPage />;
 }

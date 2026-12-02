@@ -85,11 +85,24 @@ class AuditLogController extends Controller
         ], actor: $request->user());
 
         $query->with(['user:id,name,email', 'actor:id,name,email']);
-        $name = 'journal-activite_'.now()->format('Y-m-d_His').'.csv';
 
-        return response()->streamDownload(function () use ($query, $count) {
+        // Fiche d'identité (02/12/2026) : l'organisation du compte, ou celle filtrée par le Super Administrateur.
+        $actor = $request->user();
+        $company = $actor->company ?? ($request->filled('company_id') ? Company::query()->find((int) $request->input('company_id')) : null);
+        $name = 'journal-activite_'.($company?->code ? $company->code.'_' : '').now()->format('Y-m-d_His').'.csv';
+        $heading = [
+            ['Journal d\'activité', $company?->legalName() ?? config('app.platform_name').' (toutes les organisations)'],
+            ...($company ? array_map(fn (string $line) => ['', $line], array_slice($company->identityLines(), 1)) : []),
+            ['Exporté le', now()->format('d/m/Y H:i'), 'par '.$actor->name],
+            [],
+        ];
+
+        return response()->streamDownload(function () use ($query, $count, $heading) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
+            foreach ($heading as $row) {
+                fputcsv($out, array_map([self::class, 'cell'], $row), ';');
+            }
             fputcsv($out, ['Horodatage', 'Utilisateur', 'E-mail', 'Catégorie', 'Action', 'Objet concerné', 'Résultat', 'Adresse IP', 'Détails'], ';');
 
             // Par paquets de 500, dans la limite de l'export.

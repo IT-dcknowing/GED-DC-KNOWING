@@ -6,6 +6,7 @@ use App\Enums\AuditEvent;
 use App\Enums\PermissionName;
 use App\Enums\RoleName;
 use App\Models\User;
+use App\Support\CodeGenerator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Role;
@@ -30,11 +31,14 @@ class RoleService
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
-     * @param  array{key: string, label: string, description?: string|null, scope: string, permissions?: list<string>}  $data
+     * @param  array{key?: string|null, label: string, description?: string|null, scope: string, permissions?: list<string>}  $data
      */
     public function create(array $data, User $actor): Role
     {
         $permissions = $this->companyPermissions($data['permissions'] ?? []);
+        $data['key'] = filled($data['key'] ?? null)
+            ? (string) $data['key']
+            : CodeGenerator::next($data['label'], fn (string $c) => Role::query()->where('name', $c)->exists());
 
         $role = DB::transaction(function () use ($data, $permissions) {
             $role = Role::create(['name' => $data['key'], 'guard_name' => 'web']);
@@ -103,6 +107,56 @@ class RoleService
     }
 
     /**
+     * Supprime un groupe créé sur la plateforme. Un rôle système ne se supprime jamais. Ses membres
+     * (toutes compagnies confondues) sont d'abord déplacés dans le groupe de remplacement choisi
+     * (02/12/2026), pour ne laisser aucun compte sans groupe.
+     */
+    public function delete(Role $role, User $actor, ?string $replacement = null): void
+    {
+        if ($role->is_system || RoleName::tryFrom($role->name) !== null) {
+            throw ValidationException::withMessages([
+                'role' => 'Un groupe système ne se supprime pas.',
+            ]);
+        }
+
+        $members = User::role($role->name)->get();
+        $target = null;
+
+        if ($members->isNotEmpty()) {
+            $target = $replacement !== null ? Role::query()->where('guard_name', 'web')->where('name', $replacement)->first() : null;
+
+            if ($target === null) {
+                throw ValidationException::withMessages([
+                    'replacement' => "Ce groupe a {$members->count()} membre(s) : choisissez le groupe qui les accueillera.",
+                ]);
+            }
+            if ($target->is($role) || RoleName::tryFrom($target->name)?->isPlatformRole()) {
+                throw ValidationException::withMessages([
+                    'replacement' => 'Choisissez un autre groupe d\'organisation pour accueillir les membres.',
+                ]);
+            }
+        }
+
+        $details = [
+            'role' => $role->name,
+            'label' => $role->label,
+            'permissions' => $role->permissions->pluck('name')->sort()->values()->all(),
+            'members_moved' => $members->count(),
+            'replacement' => $target?->name,
+        ];
+
+        DB::transaction(function () use ($role, $members, $target) {
+            foreach ($members as $member) {
+                $member->syncRoles([$target->name]);
+            }
+            $role->delete();
+        });
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $this->audit->log(AuditEvent::RoleDeleted, true, details: $details, actor: $actor);
+    }
+
+    /**
      * Habilitations supplémentaires d'un compte : permissions données en plus de celles de son groupe.
      *
      * @param  list<string>  $permissions
@@ -116,7 +170,8 @@ class RoleService
         }
 
         $before = $user->getDirectPermissions()->pluck('name')->sort()->values()->all();
-        $fromRole = $user->roleRecord()?->permissions->pluck('name')->all() ?? [];
+        // Droits du groupe dans l'organisation du compte (adaptés par son Administrateur, 02/12/2026).
+        $fromRole = $user->getPermissionsViaRoles()->pluck('name')->all();
         // Seules les permissions que le groupe ne donne pas déjà sont enregistrées.
         $extra = array_values(array_diff($this->companyPermissions($permissions), $fromRole));
 

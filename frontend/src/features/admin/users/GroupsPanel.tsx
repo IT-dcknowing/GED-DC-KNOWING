@@ -1,18 +1,23 @@
-import { Lock, Plus, Save, ShieldCheck, Users } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Lock, Plus, Save, ShieldCheck, Trash2, Users } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { PermissionInfo, RoleInfo, RoleScope } from "@/api/admin";
 import { apiErrorMessage } from "@/api/client";
 import { FormAlert } from "@/components/form/FormAlert";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
 import {
     useCreateRole,
+    useCustomizeRole,
+    useDeleteRole,
+    useResetRoleCustomization,
     useRoleMembers,
     useRoles,
     useUpdateRole,
 } from "@/features/admin/users/useUsersAdmin";
+import { codeHint } from "@/lib/codes";
 import { serverFieldErrors } from "@/lib/serverErrors";
 
 type Draft = {
@@ -51,9 +56,18 @@ export function GroupsPanel() {
     const catalog = useRoles();
     const createRole = useCreateRole();
     const updateRole = useUpdateRole();
+    const deleteRole = useDeleteRole();
+    const customizeRole = useCustomizeRole();
+    const resetCustomization = useResetRoleCustomization();
+    const [confirmDelete, setConfirmDelete] = useState(false);
+    const [replacement, setReplacement] = useState("");
+    const [replacementError, setReplacementError] = useState(false);
+    const feedbackRef = useRef<HTMLDivElement>(null);
 
     const roles = catalog.data?.roles ?? [];
     const canManage = catalog.data?.canManage ?? false;
+    // Administrateur d'une organisation (02/12/2026) : il adapte les droits des groupes pour elle seule.
+    const canCustomize = !canManage && (catalog.data?.canCustomize ?? false);
     const [selected, setSelected] = useState<string | null>(null);
     const [draft, setDraft] = useState<Draft>(toDraft(null));
     const [errors, setErrors] = useState<Record<string, string>>({});
@@ -70,11 +84,13 @@ export function GroupsPanel() {
         if (selected === null && roles.length > 0) setSelected(roles[0]!.key);
     }, [roles, selected]);
 
+    // Fiche rechargée quand le groupe ou ses droits changent (y compris un retour aux droits par défaut).
+    const rightsSignature = current?.permissions.map((p) => p.key).join(",");
     useEffect(() => {
         setDraft(toDraft(current));
         setErrors({});
         setServerError(null);
-    }, [selected, current?.id, current?.permissions.length]);
+    }, [selected, current?.id, rightsSignature, current?.customized]);
 
     const members = useRoleMembers(current?.id ?? null);
 
@@ -98,8 +114,55 @@ export function GroupsPanel() {
     }, [catalog.data, current?.key]);
 
     const locked = current?.locked ?? false;
-    const editable = canManage && !locked;
+    const editable = (canManage || canCustomize) && !locked;
     const dirty = JSON.stringify(draft) !== JSON.stringify(toDraft(current));
+    const memberCount = members.data?.length ?? current?.users_count ?? 0;
+    const deletable = canManage && current !== null && !current.is_system;
+
+    // Refus du serveur : affiché à côté du bouton (le haut de la fiche est souvent hors de l'écran).
+    const feedback = [
+        ...(serverError ? [serverError] : []),
+        ...Object.values(errors),
+    ];
+    useEffect(() => {
+        if (feedback.length > 0)
+            feedbackRef.current?.scrollIntoView?.({ block: "nearest" });
+    }, [feedback.length]);
+
+    // Groupes pouvant accueillir les membres d'un groupe supprimé : jamais celui de la plateforme.
+    const replacements = roles.filter(
+        (r) => r.key !== current?.key && r.key !== "super_admin",
+    );
+
+    const remove = () => {
+        if (!current?.id) return;
+        if (memberCount > 0 && !replacement) {
+            setReplacementError(true);
+            return;
+        }
+        deleteRole.mutate({ id: current.id, replacement: memberCount > 0 ? replacement : undefined }, {
+            onSuccess: (message) => {
+                setConfirmDelete(false);
+                setSelected(
+                    roles.find((r) => r.key !== current.key)?.key ?? null,
+                );
+                toast({
+                    tone: "success",
+                    title: message,
+                    message: `${current.key} (${current.label})`,
+                });
+            },
+            onError: (error) => {
+                setConfirmDelete(false);
+                const fields = serverFieldErrors(error);
+                setServerError(
+                    fields
+                        ? Object.values(fields)[0]!
+                        : apiErrorMessage(error),
+                );
+            },
+        });
+    };
 
     const toggle = (permission: PermissionInfo) =>
         setDraft((d) => ({
@@ -118,10 +181,23 @@ export function GroupsPanel() {
             else setServerError(apiErrorMessage(error));
         };
 
-        if (creating) {
+        if (canCustomize && current?.id) {
+            customizeRole.mutate(
+                { id: current.id, permissions: draft.permissions },
+                {
+                    onSuccess: () =>
+                        toast({
+                            tone: "success",
+                            title: "Droits enregistrés pour votre organisation",
+                            message: current.label,
+                        }),
+                    onError,
+                },
+            );
+        } else if (creating) {
             createRole.mutate(
                 {
-                    key: draft.key.trim(),
+                    // 02/12/2026 : le code est généré par le serveur à partir de la description (ex. ASS-01).
                     label: draft.label.trim(),
                     description: draft.description.trim() || null,
                     scope: draft.scope,
@@ -257,6 +333,9 @@ export function GroupsPanel() {
                     {current?.is_system && (
                         <Badge tone="gold">Rôle système</Badge>
                     )}
+                    {current?.customized && (
+                        <Badge tone="green">Adapté à votre organisation</Badge>
+                    )}
                     {locked && (
                         <Badge
                             tone="ebene"
@@ -270,10 +349,15 @@ export function GroupsPanel() {
                 </div>
 
                 <div className="space-y-4 p-4">
-                    {serverError && (
-                        <FormAlert tone="error">{serverError}</FormAlert>
+                    {canCustomize && (
+                        <FormAlert tone="info">
+                            Cochez ou décochez les droits de ce groupe : ils
+                            s’appliquent à votre organisation uniquement. La
+                            description et la portée restent communes à toutes
+                            les organisations.
+                        </FormAlert>
                     )}
-                    {!canManage && (
+                    {!canManage && !canCustomize && (
                         <FormAlert tone="info">
                             Le catalogue des groupes est géré par le Super
                             Administrateur de la plateforme. Vous le consultez
@@ -288,19 +372,16 @@ export function GroupsPanel() {
                             </span>
                             <input
                                 className={`${inputClass} font-mono`}
-                                value={draft.key}
-                                disabled={!creating}
-                                placeholder="ex. assistant_compta"
-                                onChange={(event) =>
-                                    setDraft((d) => ({
-                                        ...d,
-                                        key: event.target.value,
-                                    }))
-                                }
+                                value={creating ? "" : draft.key}
+                                disabled
+                                placeholder={creating ? "Attribué automatiquement" : undefined}
                                 aria-invalid={errors.key ? true : undefined}
                             />
                             <span className="mt-1 block text-[11.5px] text-ink-3">
-                                {errors.key ?? "Le code ne se modifie pas."}
+                                {errors.key ??
+                                    (creating
+                                        ? codeHint(draft.label)
+                                        : "Le code ne se modifie pas.")}
                             </span>
                         </label>
                         <label className="block">
@@ -487,8 +568,113 @@ export function GroupsPanel() {
                         </div>
                     )}
 
+                    {(canManage || canCustomize) && feedback.length > 0 && (
+                        <div ref={feedbackRef}>
+                            <FormAlert tone="error">
+                                {feedback.length === 1 ? (
+                                    feedback[0]
+                                ) : (
+                                    <ul className="list-disc pl-4">
+                                        {feedback.map((message) => (
+                                            <li key={message}>{message}</li>
+                                        ))}
+                                    </ul>
+                                )}
+                            </FormAlert>
+                        </div>
+                    )}
+
+                    {canCustomize && current && (
+                        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-soft pt-3.5">
+                            {locked ? (
+                                <span className="mr-auto flex items-center gap-1.5 text-[12px] text-ink-3">
+                                    <ShieldCheck
+                                        aria-hidden="true"
+                                        className="size-3.5"
+                                    />{" "}
+                                    Les droits de ce groupe sont verrouillés.
+                                </span>
+                            ) : (
+                                <>
+                                    {current.customized && (
+                                        <Button
+                                            variant="secondary"
+                                            className="mr-auto"
+                                            loading={resetCustomization.isPending}
+                                            onClick={() =>
+                                                current.id &&
+                                                resetCustomization.mutate(
+                                                    current.id,
+                                                    {
+                                                        onSuccess: () =>
+                                                            toast({
+                                                                tone: "success",
+                                                                title: "Droits par défaut rétablis",
+                                                                message:
+                                                                    current.label,
+                                                            }),
+                                                        onError: (error) =>
+                                                            setServerError(
+                                                                apiErrorMessage(
+                                                                    error,
+                                                                ),
+                                                            ),
+                                                    },
+                                                )
+                                            }
+                                        >
+                                            Revenir aux droits par défaut
+                                        </Button>
+                                    )}
+                                    {!dirty && (
+                                        <span className="text-[12px] text-ink-3">
+                                            Aucune modification en cours.
+                                        </span>
+                                    )}
+                                    <Button
+                                        onClick={save}
+                                        disabled={!dirty}
+                                        loading={customizeRole.isPending}
+                                        icon={
+                                            <Save
+                                                aria-hidden="true"
+                                                className="size-4"
+                                            />
+                                        }
+                                    >
+                                        Enregistrer pour mon organisation
+                                    </Button>
+                                </>
+                            )}
+                        </div>
+                    )}
+
                     {canManage && (
                         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-soft pt-3.5">
+                            {deletable && (
+                                <Button
+                                    variant="secondary"
+                                    className="mr-auto"
+                                    onClick={() => {
+                                        setReplacement("");
+                                        setReplacementError(false);
+                                        setConfirmDelete(true);
+                                    }}
+                                    icon={
+                                        <Trash2
+                                            aria-hidden="true"
+                                            className="size-4"
+                                        />
+                                    }
+                                >
+                                    Supprimer le groupe
+                                </Button>
+                            )}
+                            {!creating && !locked && !dirty && (
+                                <span className="text-[12px] text-ink-3">
+                                    Aucune modification en cours.
+                                </span>
+                            )}
                             {locked && (
                                 <span className="mr-auto flex items-center gap-1.5 text-[12px] text-ink-3">
                                     <ShieldCheck
@@ -528,6 +714,52 @@ export function GroupsPanel() {
                     )}
                 </div>
             </section>
+
+            <ConfirmDialog
+                open={confirmDelete && current !== null}
+                danger
+                title="Supprimer ce groupe ?"
+                subtitle={
+                    current ? `${current.key} (${current.label})` : undefined
+                }
+                confirmLabel="Supprimer"
+                loading={deleteRole.isPending}
+                onConfirm={remove}
+                onCancel={() => setConfirmDelete(false)}
+            >
+                <p>
+                    Le groupe et ses droits sont supprimés définitivement.
+                    L'opération est enregistrée dans le journal.
+                </p>
+                {memberCount > 0 && (
+                    <label className="mt-3 block">
+                        <span className="mb-[5px] block text-xs font-semibold text-ink-2">
+                            Groupe qui accueille ses {memberCount} membre(s) *
+                        </span>
+                        <select
+                            className="h-[38px] w-full rounded-[9px] border border-line bg-white px-3 text-[13.5px] text-ink focus:border-or focus:outline-none"
+                            value={replacement}
+                            aria-invalid={replacementError || undefined}
+                            onChange={(event) => {
+                                setReplacement(event.target.value);
+                                setReplacementError(false);
+                            }}
+                        >
+                            <option value="">Choisir un groupe</option>
+                            {replacements.map((r) => (
+                                <option key={r.key} value={r.key}>
+                                    {r.label} ({r.key})
+                                </option>
+                            ))}
+                        </select>
+                        {replacementError && (
+                            <span role="alert" className="mt-1 block text-xs text-danger">
+                                Choisissez le groupe qui accueillera les membres.
+                            </span>
+                        )}
+                    </label>
+                )}
+            </ConfirmDialog>
         </div>
     );
 }

@@ -4,11 +4,18 @@ namespace App\Providers;
 
 use App\Models\User;
 use App\Services\Documents\Crypto\KeyProvider;
+use App\Services\Documents\Processing\ClamAvScanner;
+use App\Services\Documents\Processing\VirusScanner;
+use App\Services\Security\CompanyRoleService;
+use App\Session\LazyDatabaseSessionHandler;
+use App\Support\AccessCache;
 use Illuminate\Cache\RateLimiting\Limit;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Session;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 
@@ -22,7 +29,9 @@ class AppServiceProvider extends ServiceProvider
         // Chiffrement des documents : fournisseur de clés interchangeable (config/documents.php).
         $this->app->bind(KeyProvider::class, fn ($app) => $app->make(config('documents.key_provider')));
         // Antivirus (étape 3, décision T1) : ClamAV par le démon clamd, remplaçable dans les tests.
-        $this->app->bind(\App\Services\Documents\Processing\VirusScanner::class, \App\Services\Documents\Processing\ClamAvScanner::class);
+        $this->app->bind(VirusScanner::class, ClamAvScanner::class);
+        // Droits des groupes propres à chaque organisation (02/12/2026) : lus une fois, oubliés à chaque modification.
+        $this->app->singleton(CompanyRoleService::class);
     }
 
     /**
@@ -37,7 +46,7 @@ class AppServiceProvider extends ServiceProvider
         $this->configureRateLimiting();
 
         // Sessions en base sans réécriture à chaque requête (App\Session\LazyDatabaseSessionHandler).
-        \Illuminate\Support\Facades\Session::extend('database', fn ($app) => new \App\Session\LazyDatabaseSessionHandler(
+        Session::extend('database', fn ($app) => new LazyDatabaseSessionHandler(
             $app['db']->connection(config('session.connection')),
             (string) config('session.table', 'sessions'),
             (int) config('session.lifetime'),
@@ -45,7 +54,10 @@ class AppServiceProvider extends ServiceProvider
         ));
 
         // Droits mémorisés pendant une requête (App\Support\AccessCache) : oubliés à sa fin.
-        $this->app->terminating(fn () => \App\Support\AccessCache::forget());
+        $this->app->terminating(fn () => AccessCache::forget());
+        // Droits des groupes adaptés par une organisation : relus à chaque requête et à chaque tâche de file.
+        $this->app->terminating(fn () => $this->app->make(CompanyRoleService::class)->forget());
+        Queue::before(fn () => $this->app->make(CompanyRoleService::class)->forget());
 
         // Étape A : un compte de compagnie n'atteint jamais le compte d'une autre compagnie
         // (réponse 404, comme si le compte n'existait pas). Le Super Administrateur atteint tous les comptes.

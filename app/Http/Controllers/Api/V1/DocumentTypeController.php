@@ -11,6 +11,7 @@ use App\Models\DocumentType;
 use App\Policies\DocumentTypePolicy;
 use App\Services\Organisation\DocumentNamingService;
 use App\Services\Security\AuditLogger;
+use App\Support\CodeGenerator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -54,6 +55,11 @@ class DocumentTypeController extends Controller
         Gate::authorize('create', DocumentType::class);
 
         $data = $request->validated();
+        $companyId = $request->user()->company_id;
+        $data['code'] = filled($data['code'] ?? null)
+            ? $data['code']
+            : CodeGenerator::next($data['name'], fn (string $c) => DocumentType::withoutGlobalScopes()
+                ->where('company_id', $companyId)->where('code', $c)->exists());
         $space = str_starts_with($data['target'], 'cab/') ? 'cabinet' : 'client';
         $type = DocumentType::create($data + [
             'space' => $space,
@@ -113,7 +119,7 @@ class DocumentTypeController extends Controller
         // Décision X4 : AAAA-MM-JJ_CLIENT_TYPE_TIERS_LIBELLE.ext (CAB pour l'Espace Cabinet).
         $fileName = $this->naming->name(
             $data['document_date'],
-            $data['client_code'] ?? DocumentNamingService::CABINET_OWNER,
+            $data['client_code'] ?? DocumentNamingService::internalOwner((int) $request->user()->company_id),
             $data['type_code'],
             $data['tiers'] ?? null,
             $data['label'],

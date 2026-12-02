@@ -185,7 +185,7 @@ Livré et publié le 25/11/2026. Décisions C1 à C4 : voir `docs/DECISIONS.md`.
   - rattachement aux départements ;
   - aucune route de suppression : un client sera radié au lot 5.2, avec conservation de son code.
 - **Code (C2, C4) :** généré par le serveur au format `CLI-0001`, refusé en entrée, jamais modifiable.
-- **Champs obligatoires (C1) :** dénomination de 3 à 160 caractères et au moins un département ; les autres champs restent facultatifs. La dénomination est enregistrée en majuscules.
+- **Champs obligatoires (C1) :** dénomination de 3 à 160 caractères ; les autres champs restent facultatifs, y compris les départements de suivi depuis le 02/12/2026 (un client sans département est suivi par les comptes qui voient toute la compagnie ; un compte limité à son département y rattache le sien). La dénomination est enregistrée en majuscules.
 - **Visibilité (C3, Q-14 provisoire) :** Super Administrateur, Directeur et Responsable GED voient tout le cabinet ; Responsable de Département et Collaborateur voient les clients de leur département ; Stagiaire et Auditeur ne voient aucun client avant le lot 2.4.
 - **Journal :** `admin.client.created` et `admin.client.updated`, avec l'auteur, le client et les changements.
 - **Écran associé :** `/clients`, dans le groupe « Documents » du menu. Tableau Code, Client, Départements associés, Documents, Dernière activité et Actions ; recherche, filtre département, formulaire de création et de modification, fiche détaillée. Les compteurs de documents et la dernière activité restent à « — » tant que le lot 3 n'existe pas.
@@ -565,6 +565,41 @@ Développé le 27/11/2026. Décisions Q-10, MAN-05 et E1 à E4 : voir `docs/DECI
 - **Frontend :** recherche de l'Explorateur envoyée après la saisie ; données fraîches 30 s, marquées périmées après toute modification.
 - **Tests :** 7 tests de performance (budget de requêtes par écran, session, transaction unique).
 - **Reste à décider :** réglages de l'environnement local (MySQL de Laragon, cache, serveur web) et de production (lot 7.1), listés dans la note.
+
+### Types d'organisation : Cabinet et Entreprise (02/12/2026, À valider)
+
+- **Type obligatoire à la création** (`compagnies.type`, `App\Enums\OrganizationType`), définitif ensuite ; migration `2026_12_02_100000` (colonne `type`, cabinet par défaut pour les organisations existantes, et `folders.department_id` pour les dossiers de service).
+- **Paramétrage par type :** arborescence interne (`DocumentTree::internal`), référentiel documentaire (`DocumentReferentialService::ENTREPRISE`), services ou départements créés d'office, nommage avec le code de l'entreprise (`DocumentNamingService::internalOwner`).
+- **Modules :** clients, exercices, dossiers permanents et archives refusés à une entreprise par le middleware `organization.modules` (403 `MODULE_UNAVAILABLE`), espace client refusé dans l'Explorateur et au dépôt ; menus, routes et onglets masqués côté interface (`hasOrganizationModule`, garde `RequireModule`).
+- **Services d'une entreprise :** dossier par service dans « Services », créé ou renommé avec le service ; visible par le service et par les comptes qui voient toute l'organisation ; validation et notification de dépôt par le responsable du service.
+- **Tableau de bord entreprise :** services actifs, documents, en attente, rejetés, dépôts du mois, contrats ; documents par service ; pas d'alertes d'exercices.
+- **Identité :** plus d'organisation codée en dur (e-mails au nom de l'organisation du compte, `GED_PLATFORM_NAME` et `VITE_PLATFORM_NAME` sinon) ; DC-KNOWING n'est plus créée par les migrations sur une installation neuve ; les seeders de test la créent au besoin.
+- **Super Administrateur :** commande `ged:admin-password` pour définir sur le serveur le mot de passe du Super Administrateur existant.
+- **Tests :** `EnterpriseOrganizationTest` (8 tests : paramétrage, modules refusés, nommage, type figé, visibilité et validation par service, tableau de bord, isolation), `PlatformAdminPasswordCommandTest` (3), seeders sur installation neuve ; interface : formulaire de type, menu et tableau de bord d'une entreprise, accès direct refusé, Explorateur à un seul espace.
+- **Premier administrateur :** voir « Identifiants du premier administrateur » ci-dessous.
+
+### Fiche d'identité de l'organisation (02/12/2026, À valider)
+
+- **Champs :** raison sociale, sigle, forme juridique, RCCM, DFE, adresse, téléphone, e-mail, signataire (nom et fonction), logo et cachet ; migration `2026_12_02_140000` (`short_name`, `legal_form`, `signatory_name`, `signatory_title`, `stamp_path`).
+- **Qui la tient :** le Super Administrateur à la création et dans le module Compagnies ; l'Administrateur de l'organisation dans Paramètres (`GET` et `PATCH /api/v1/company/identity`, permission `settings.manage`). Code, type et quota restent au Super Administrateur.
+- **Cachet :** image PNG, JPG ou WebP de 2 Mo au plus, sur le disque privé (`stamps/{compagnie}`), servie uniquement à l'Administrateur de l'organisation (`/api/v1/company/stamp`) et au Super Administrateur (`/api/v1/companies/{id}/stamp`) ; import et retrait journalisés. Conservé pour les futurs documents générés.
+- **Utilisation :** sigle dans la barre latérale et le fil d'Ariane ; e-mail de réinitialisation au nom du sigle, avec raison sociale, immatriculation et coordonnées ; export du journal nommé avec le code de l'organisation, raison sociale et date d'export en tête du fichier.
+- **Tests :** `CompanyIdentityTest` (5 tests : création, mise à jour par l'Administrateur, accès réservé, cachet, e-mail), export du journal ; interface : fiche dans Paramètres, champs à la création d'une organisation.
+
+### Identifiants du premier administrateur (02/12/2026, À valider)
+
+- **Parcours :** la fenêtre « Ajouter un administrateur » s'ouvre dès l'organisation créée (et reste accessible depuis la liste des compagnies).
+- **Mot de passe initial :** généré (renvoyé une seule fois par `POST /api/v1/companies/{id}/administrators`, champ `temporary_password`) ou défini par le Super Administrateur (`password`, `password_confirmation`, même politique que partout : 10 à 64 caractères, majuscule, minuscule, chiffre ; rien n'est renvoyé).
+- **Changement à la première connexion :** case « Exiger un changement » (`must_change_password`), décochée par défaut dans l'interface ; sans précision, l'API garde l'ancien comportement (changement exigé). Récupération par « Mot de passe oublié ».
+- **Journal :** création journalisée avec l'origine du mot de passe (`generated` ou `defined`) et l'obligation de changement, jamais sa valeur.
+- **Tests :** `CompanyAdministratorCredentialsTest` (3 tests) ; interface : mot de passe défini, politique vérifiée avant l'envoi, case de changement.
+
+### Codes, groupes et droits par organisation (02/12/2026, À valider)
+
+- **Codes générés :** `App\Support\CodeGenerator` (trois premières lettres du nom et un numéro : TRA-01, ABS-01) pour les compagnies, départements ou services, types documentaires et groupes ; les formulaires n'ont plus de champ Code ; un code fourni reste accepté par l'API.
+- **Suppression d'un groupe avec membres :** `DELETE /api/v1/admin/roles/{role}` avec `replacement` ; membres déplacés, puis groupe supprimé ; groupes système non supprimables.
+- **Droits propres à chaque organisation :** table `company_role_permissions` (migration `2026_12_02_160000`), service `CompanyRoleService` ; `User::hasPermissionViaRole` et `getPermissionsViaRoles` lisent les droits adaptés de l'organisation du compte, sinon ceux du catalogue ; `PUT` et `DELETE /api/v1/admin/roles/{role}/organisation` (habilitations.manage) ; catalogue des groupes avec `customized` et `can_customize`.
+- **Tests :** `GeneratedCodesTest` (4), `OrganizationRolePermissionsTest` (4), suppression avec réaffectation dans `RoleManagementTest` ; interface : codes annoncés, réaffectation, droits adaptés et retour aux droits par défaut.
 
 ### Lot 6.4 : Alertes d'échéances CGA (optionnel, Bloqué)
 

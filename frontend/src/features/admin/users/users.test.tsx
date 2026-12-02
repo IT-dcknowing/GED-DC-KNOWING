@@ -5,6 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
     createUser,
+    customizeRole,
+    deleteRole,
+    resetRoleCustomization,
     getUser,
     listDepartments,
     listLoginRules,
@@ -51,6 +54,9 @@ vi.mock('@/api/admin', () => ({
     listRoleMembers: vi.fn(),
     listLoginRules: vi.fn(),
     createRole: vi.fn(),
+    customizeRole: vi.fn(),
+    resetRoleCustomization: vi.fn(),
+    deleteRole: vi.fn(),
     updateRole: vi.fn(),
     updateUserPermissions: vi.fn(),
 }));
@@ -179,6 +185,9 @@ beforeEach(() => {
     ]);
     vi.mocked(listLoginRules).mockReset().mockResolvedValue([{ key: 'lockout', label: 'Verrouillage', value: '5 échecs consécutifs : compte verrouillé 15 minutes' }]);
     vi.mocked(updateRole).mockReset();
+    vi.mocked(deleteRole).mockReset();
+    vi.mocked(customizeRole).mockReset();
+    vi.mocked(resetRoleCustomization).mockReset();
 });
 
 describe('accès au module', () => {
@@ -406,6 +415,124 @@ describe('groupes d’utilisateurs (étape D)', () => {
         expect(payload.permissions).toEqual(['documents.download', 'users.manage']);
         expect(payload).not.toHaveProperty('scope');
         expect(screen.getByRole('button', { name: 'Nouveau groupe' })).toBeInTheDocument();
+    });
+
+    it('affiche le refus du serveur à côté du bouton Enregistrer', async () => {
+        vi.mocked(listRoles).mockResolvedValue({ ...CATALOG, canManage: true });
+        vi.mocked(updateRole).mockRejectedValue(new AxiosError('419', 'ERR_BAD_REQUEST', { headers: new AxiosHeaders() }, null, {
+            status: 419, statusText: 'Session expirée', headers: {}, config: { headers: new AxiosHeaders() }, data: { message: 'Votre session a expiré. Reconnectez-vous.' },
+        }));
+        const user = userEvent.setup();
+        renderApp(PATH);
+
+        await user.click(await screen.findByRole('tab', { name: /Groupes d'utilisateurs/ }));
+        await user.click(within(await screen.findByRole('region', { name: "Groupes d'accès" })).getByRole('button', { name: 'auditeur' }));
+        const sheet = screen.getByRole('region', { name: 'Fiche du groupe' });
+        expect(within(sheet).getByText('Aucune modification en cours.')).toBeInTheDocument();
+        await user.click(within(sheet).getByRole('checkbox', { name: /Gérer les comptes utilisateurs/ }));
+        await user.click(within(sheet).getByRole('button', { name: 'Enregistrer' }));
+
+        const alert = await within(sheet).findByRole('alert');
+        expect(alert).toHaveTextContent(/session/i);
+        // Le message est placé juste avant la barre d'actions.
+        expect(alert.compareDocumentPosition(within(sheet).getByRole('button', { name: 'Enregistrer' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('ne fait pas saisir le code d’un nouveau groupe : il est généré', async () => {
+        vi.mocked(listRoles).mockResolvedValue({ ...CATALOG, canManage: true });
+        const user = userEvent.setup();
+        renderApp(PATH);
+
+        await user.click(await screen.findByRole('tab', { name: /Groupes d'utilisateurs/ }));
+        await user.click(await screen.findByRole('button', { name: 'Nouveau groupe' }));
+        const sheet = within(screen.getByRole('region', { name: 'Fiche du groupe' }));
+        expect(sheet.getByPlaceholderText('Attribué automatiquement')).toBeDisabled();
+        await user.type(sheet.getByRole('textbox', { name: 'Description' }), 'Assistant comptable');
+        expect(sheet.getByText(/ASS-01, ou le numéro suivant/)).toBeInTheDocument();
+    });
+
+    it('supprime un groupe sans membre après confirmation, jamais un rôle système', async () => {
+        const custom = { id: 12, key: 'assistant_compta', is_system: false, scope: 'departement' as const, locked: false, label: 'Assistant comptable', description: '', users_count: 0, permissions: [] };
+        vi.mocked(listRoles).mockResolvedValue({ ...CATALOG, roles: [...CATALOG.roles, custom], canManage: true });
+        vi.mocked(listRoleMembers).mockResolvedValue([]);
+        vi.mocked(deleteRole).mockResolvedValue('Groupe supprimé.');
+        const user = userEvent.setup();
+        renderApp(PATH);
+
+        await user.click(await screen.findByRole('tab', { name: /Groupes d'utilisateurs/ }));
+        const list = await screen.findByRole('region', { name: "Groupes d'accès" });
+        await user.click(within(list).getByRole('button', { name: 'auditeur' }));
+        expect(within(screen.getByRole('region', { name: 'Fiche du groupe' })).queryByRole('button', { name: 'Supprimer le groupe' })).not.toBeInTheDocument();
+
+        await user.click(within(list).getByRole('button', { name: 'assistant_compta' }));
+        const sheet = screen.getByRole('region', { name: 'Fiche du groupe' });
+        await user.click(await within(sheet).findByRole('button', { name: 'Supprimer le groupe' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Supprimer ce groupe ?' });
+        expect(deleteRole).not.toHaveBeenCalled();
+        await user.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
+
+        await waitFor(() => expect(vi.mocked(deleteRole).mock.calls[0]?.[0]).toBe(12));
+        expect(await screen.findByText('Groupe supprimé.')).toBeInTheDocument();
+    });
+
+    it('supprime un groupe qui a des membres en les déplaçant dans le groupe choisi', async () => {
+        const custom = { id: 12, key: 'assistant_compta', is_system: false, scope: 'departement' as const, locked: false, label: 'Assistant comptable', description: '', users_count: 1, permissions: [] };
+        vi.mocked(listRoles).mockResolvedValue({ ...CATALOG, roles: [...CATALOG.roles, custom], canManage: true });
+        vi.mocked(deleteRole).mockResolvedValue('Groupe supprimé.');
+        const user = userEvent.setup();
+        renderApp(PATH);
+
+        await user.click(await screen.findByRole('tab', { name: /Groupes d'utilisateurs/ }));
+        await user.click(within(await screen.findByRole('region', { name: "Groupes d'accès" })).getByRole('button', { name: 'assistant_compta' }));
+        const sheet = screen.getByRole('region', { name: 'Fiche du groupe' });
+        await user.click(await within(sheet).findByRole('button', { name: 'Supprimer le groupe' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Supprimer ce groupe ?' });
+
+        const select = within(dialog).getByRole('combobox', { name: /accueille ses 1 membre/ });
+        expect(within(select).queryByRole('option', { name: /super_admin/ })).not.toBeInTheDocument();
+        await user.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
+        expect(await within(dialog).findByText('Choisissez le groupe qui accueillera les membres.')).toBeInTheDocument();
+        expect(deleteRole).not.toHaveBeenCalled();
+
+        await user.selectOptions(select, 'auditeur');
+        await user.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
+        await waitFor(() => expect(deleteRole).toHaveBeenCalledWith(12, 'auditeur'));
+    });
+
+    it('permet à l’Administrateur d’adapter les droits d’un groupe pour son organisation', async () => {
+        vi.mocked(listRoles).mockResolvedValue({ ...CATALOG, canCustomize: true });
+        vi.mocked(customizeRole).mockResolvedValue({ ...CATALOG.roles[1]!, customized: true });
+        const user = userEvent.setup();
+        renderApp(PATH);
+
+        await user.click(await screen.findByRole('tab', { name: /Groupes d'utilisateurs/ }));
+        await user.click(within(await screen.findByRole('region', { name: "Groupes d'accès" })).getByRole('button', { name: 'auditeur' }));
+        const sheet = screen.getByRole('region', { name: 'Fiche du groupe' });
+        expect(within(sheet).getByText(/s’appliquent à votre organisation uniquement/)).toBeInTheDocument();
+        expect(within(sheet).getByRole('textbox', { name: 'Description' })).toBeDisabled();
+        expect(screen.queryByRole('button', { name: 'Nouveau groupe' })).not.toBeInTheDocument();
+        expect(within(sheet).queryByRole('button', { name: 'Supprimer le groupe' })).not.toBeInTheDocument();
+
+        await user.click(within(sheet).getByRole('checkbox', { name: /Gérer les comptes utilisateurs/ }));
+        await user.click(within(sheet).getByRole('button', { name: 'Enregistrer pour mon organisation' }));
+        await waitFor(() => expect(customizeRole).toHaveBeenCalledWith(7, ['documents.download', 'users.manage']));
+        expect(updateRole).not.toHaveBeenCalled();
+        expect(await screen.findByText('Droits enregistrés pour votre organisation')).toBeInTheDocument();
+    });
+
+    it('rétablit les droits par défaut d’un groupe adapté', async () => {
+        const adapted = { ...CATALOG.roles[1]!, customized: true };
+        vi.mocked(listRoles).mockResolvedValue({ ...CATALOG, roles: [CATALOG.roles[0]!, adapted], canCustomize: true });
+        vi.mocked(resetRoleCustomization).mockResolvedValue({ ...adapted, customized: false });
+        const user = userEvent.setup();
+        renderApp(PATH);
+
+        await user.click(await screen.findByRole('tab', { name: /Groupes d'utilisateurs/ }));
+        await user.click(within(await screen.findByRole('region', { name: "Groupes d'accès" })).getByRole('button', { name: 'auditeur' }));
+        const sheet = screen.getByRole('region', { name: 'Fiche du groupe' });
+        expect(within(sheet).getByText('Adapté à votre organisation')).toBeInTheDocument();
+        await user.click(within(sheet).getByRole('button', { name: 'Revenir aux droits par défaut' }));
+        await waitFor(() => expect(vi.mocked(resetRoleCustomization).mock.calls[0]?.[0]).toBe(7));
     });
 
     it('affiche les règles de connexion en consultation', async () => {

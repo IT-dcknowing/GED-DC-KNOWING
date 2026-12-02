@@ -97,7 +97,9 @@ class CompanyController extends Controller
         return (new AdminUserResource($user->load('company')))
             ->additional([
                 'temporary_password' => $temporary,
-                'message' => 'Administrateur créé. Communiquez ce mot de passe temporaire à la personne : il ne sera plus affiché.',
+                'message' => $temporary !== null
+                    ? 'Administrateur créé. Communiquez ce mot de passe à la personne : il ne sera plus affiché.'
+                    : 'Administrateur créé avec le mot de passe que vous avez défini.',
             ])
             ->response()
             ->setStatusCode(201);

@@ -7,7 +7,7 @@ import { Modal } from '@/components/ui/Modal';
 
 type TemporaryPasswordDialogProps = {
     /** null : fenêtre fermée. Le mot de passe n'est conservé que le temps de l'affichage. */
-    data: { name: string; email: string; password: string; context: 'created' | 'reset' } | null;
+    data: { name: string; email: string; password: string; context: 'created' | 'reset'; mustChange?: boolean } | null;
     onClose: () => void;
 };
 
@@ -46,8 +46,10 @@ export function TemporaryPasswordDialog({ data, onClose }: TemporaryPasswordDial
             {data && (
                 <>
                     <FormAlert tone="info">
-                        Ce mot de passe ne sera plus jamais affiché. Transmettez-le à la personne par un moyen sûr : elle devra le
-                        remplacer dès sa première connexion.
+                        Ce mot de passe ne sera plus jamais affiché. Transmettez-le à la personne par un moyen sûr
+                        {data.mustChange === false
+                            ? ' : elle pourra le modifier à tout moment depuis son profil, ou en cas d’oubli par « Mot de passe oublié ».'
+                            : ' : elle devra le remplacer dès sa première connexion.'}
                         {data.context === 'reset' && ' Toutes ses sessions ouvertes ont été fermées.'}
                     </FormAlert>
 

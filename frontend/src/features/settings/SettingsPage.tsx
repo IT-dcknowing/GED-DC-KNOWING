@@ -22,6 +22,7 @@ import {
     NamingCard,
     NotificationsCard,
 } from "@/features/settings/SettingsSections";
+import { IdentityCard } from "@/features/settings/IdentityCard";
 import { TypesCard } from "@/features/settings/TypesCard";
 
 function Card({
@@ -84,6 +85,9 @@ export function SettingsPage() {
                 </FormAlert>
             ) : (
                 <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+                    {canManage && <IdentityCard />}
+
+                    {!canManage && (
                     <Card icon={Landmark} title="Informations de la compagnie">
                         <dl className="grid gap-x-[18px] sm:grid-cols-2">
                             <div className="border-b border-line-soft py-2">
@@ -104,10 +108,11 @@ export function SettingsPage() {
                             </div>
                         </dl>
                         <p className="mt-3 text-[11.5px] text-ink-3">
-                            Le nom et les coordonnées de la compagnie sont tenus
-                            par le Super Administrateur de la plateforme.
+                            La fiche d’identité de l’organisation est tenue par
+                            son Administrateur.
                         </p>
                     </Card>
+                    )}
 
                     {canManage && (
                         <Card icon={ImageUp} title="Logo de la compagnie">

@@ -22,6 +22,7 @@ enum AuditEvent: string
     case UserPasswordReset = 'admin.user.password_reset';
     case UserUnlocked = 'admin.user.unlocked';
     case PrimaryTransferred = 'admin.user.primary_transferred';
+    case PlatformAdminPasswordSet = 'platform.admin.password_set';
     case DepartmentCreated = 'admin.department.created';
     case DepartmentUpdated = 'admin.department.updated';
     case DepartmentDeactivated = 'admin.department.deactivated';
@@ -35,9 +36,14 @@ enum AuditEvent: string
     case CompanyActivated = 'platform.company.activated';
     case RoleCreated = 'admin.role.created';
     case RoleUpdated = 'admin.role.updated';
+    case RoleDeleted = 'admin.role.deleted';
+    case RoleCompanyPermissionsUpdated = 'admin.role.company_permissions_updated';
+    case RoleCompanyPermissionsReset = 'admin.role.company_permissions_reset';
     case UserPermissionsUpdated = 'admin.user.permissions_updated';
     case CompanyLogoUpdated = 'admin.company.logo_updated';
     case CompanyLogoRemoved = 'admin.company.logo_removed';
+    case CompanyStampUpdated = 'admin.company.stamp_updated';
+    case CompanyStampRemoved = 'admin.company.stamp_removed';
     case FolderCreated = 'admin.folder.created';
     case FolderRenamed = 'admin.folder.renamed';
     case FolderMoved = 'admin.folder.moved';
@@ -96,6 +102,7 @@ enum AuditEvent: string
             self::UserActivated => 'Activation de compte',
             self::UserPasswordReset => 'Mot de passe temporaire régénéré',
             self::PrimaryTransferred => 'Transmission du compte principal',
+            self::PlatformAdminPasswordSet => 'Mot de passe du Super Administrateur défini sur le serveur',
             self::UserUnlocked => 'Déverrouillage de compte',
             self::DepartmentCreated => 'Création de département',
             self::DepartmentUpdated => 'Modification de département',
@@ -110,9 +117,14 @@ enum AuditEvent: string
             self::CompanyActivated => 'Réactivation de compagnie',
             self::RoleCreated => 'Création de groupe',
             self::RoleUpdated => 'Modification de groupe',
+            self::RoleDeleted => 'Suppression de groupe',
+            self::RoleCompanyPermissionsUpdated => 'Droits d\'un groupe adaptés pour l\'organisation',
+            self::RoleCompanyPermissionsReset => 'Droits d\'un groupe rétablis par défaut pour l\'organisation',
             self::UserPermissionsUpdated => 'Modification des habilitations supplémentaires',
             self::CompanyLogoUpdated => 'Logo de la compagnie importé ou remplacé',
             self::CompanyLogoRemoved => 'Logo de la compagnie retiré',
+            self::CompanyStampUpdated => 'Cachet de la compagnie importé ou remplacé',
+            self::CompanyStampRemoved => 'Cachet de la compagnie retiré',
             self::FolderCreated => 'Création de dossier',
             self::FolderRenamed => 'Renommage de dossier',
             self::FolderMoved => 'Déplacement de dossier',

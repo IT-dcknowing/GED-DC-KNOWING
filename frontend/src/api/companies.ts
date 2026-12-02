@@ -1,6 +1,6 @@
 import { api } from '@/api/client';
 import type { AdminUser } from '@/api/admin';
-import type { CurrentUser } from '@/api/auth';
+import type { CurrentUser, OrganizationType } from '@/api/auth';
 import type { ClientMeta } from '@/api/clients';
 
 /*
@@ -9,10 +9,32 @@ import type { ClientMeta } from '@/api/clients';
 
 export type CompanyAdministrator = { id: number; name: string; email: string; is_active: boolean };
 
+/** Types d'organisation (02/12/2026) : choisi à la création, définitif. */
+export const ORGANIZATION_TYPES: { value: OrganizationType; label: string; description: string }[] = [
+    {
+        value: 'cabinet',
+        label: 'Cabinet',
+        description: 'Cabinet comptable ou d\'expertise : clients, dossiers permanents, exercices annuels et archives.',
+    },
+    {
+        value: 'entreprise',
+        label: 'Entreprise',
+        description: 'Entreprise : documents internes classés par service (finances, RH, juridique, achats, contrats).',
+    },
+];
+
 export type Company = {
     id: number;
     code: string;
     name: string;
+    type?: OrganizationType;
+    type_label?: string;
+    /** Fiche d'identité (02/12/2026). */
+    short_name?: string | null;
+    legal_form?: string | null;
+    signatory_name?: string | null;
+    signatory_title?: string | null;
+    stamp_url?: string | null;
     rccm: string | null;
     dfe: string | null;
     address: string | null;
@@ -36,14 +58,82 @@ export type CompanyFilters = { search?: string; status?: '' | 'active' | 'inacti
 
 export type CompanyPayload = {
     code?: string;
+    /** Obligatoire à la création, refusé ensuite. */
+    type?: OrganizationType;
     name: string;
+    short_name: string | null;
+    legal_form: string | null;
     rccm: string | null;
     dfe: string | null;
     address: string | null;
     phone: string | null;
     email: string | null;
+    signatory_name: string | null;
+    signatory_title: string | null;
     storage_quota_gb?: number | null;
 };
+
+/** Fiche d'identité de « mon organisation » (02/12/2026), tenue par son Administrateur. */
+export type CompanyIdentity = {
+    code: string;
+    type: OrganizationType;
+    type_label: string;
+    name: string;
+    short_name: string | null;
+    legal_form: string | null;
+    rccm: string | null;
+    dfe: string | null;
+    address: string | null;
+    phone: string | null;
+    email: string | null;
+    signatory_name: string | null;
+    signatory_title: string | null;
+    logo_url: string | null;
+    stamp_url: string | null;
+};
+
+export type CompanyIdentityPayload = Omit<CompanyPayload, 'code' | 'type' | 'storage_quota_gb'>;
+
+export async function fetchOwnIdentity(): Promise<CompanyIdentity> {
+    const { data } = await api.get<{ data: CompanyIdentity }>('/company/identity');
+
+    return data.data;
+}
+
+export async function updateOwnIdentity(payload: CompanyIdentityPayload): Promise<CompanyIdentity> {
+    const { data } = await api.patch<{ data: CompanyIdentity }>('/company/identity', payload);
+
+    return data.data;
+}
+
+/* Cachet (fiche d'identité) : PNG, JPG ou WebP, 2 Mo au plus ; servi aux seuls administrateurs. */
+
+function stampForm(file: File): FormData {
+    const form = new FormData();
+    form.append('stamp', file);
+
+    return form;
+}
+
+export async function uploadOwnStamp(file: File): Promise<string | null> {
+    const { data } = await api.post<{ data: { stamp_url: string | null } }>('/company/stamp', stampForm(file));
+
+    return data.data.stamp_url;
+}
+
+export async function removeOwnStamp(): Promise<void> {
+    await api.delete('/company/stamp');
+}
+
+export async function uploadCompanyStamp(companyId: number, file: File): Promise<string | null> {
+    const { data } = await api.post<{ data: { stamp_url: string | null } }>(`/companies/${companyId}/stamp`, stampForm(file));
+
+    return data.data.stamp_url;
+}
+
+export async function removeCompanyStamp(companyId: number): Promise<void> {
+    await api.delete(`/companies/${companyId}/stamp`);
+}
 
 /** Règle d'affichage : le serveur applique la même permission (companies.manage). */
 export function canManageCompanies(user: CurrentUser | null | undefined): boolean {
@@ -80,12 +170,24 @@ export async function setCompanyActive(id: number, active: boolean): Promise<Com
     return data.data;
 }
 
-/** Le mot de passe temporaire n'est renvoyé qu'une seule fois, ici. */
+/**
+ * Identifiants initiaux (02/12/2026) : sans mot de passe, il est généré et renvoyé une seule fois ;
+ * défini par le Super Administrateur, rien n'est renvoyé.
+ */
+export type CompanyAdministratorPayload = {
+    name: string;
+    email: string;
+    password?: string;
+    password_confirmation?: string;
+    must_change_password?: boolean;
+};
+
+/** Le mot de passe généré n'est renvoyé qu'une seule fois, ici ; null s'il a été défini. */
 export async function createCompanyAdministrator(
     companyId: number,
-    payload: { name: string; email: string },
-): Promise<{ user: AdminUser; temporaryPassword: string }> {
-    const { data } = await api.post<{ data: AdminUser; temporary_password: string }>(`/companies/${companyId}/administrators`, payload);
+    payload: CompanyAdministratorPayload,
+): Promise<{ user: AdminUser; temporaryPassword: string | null }> {
+    const { data } = await api.post<{ data: AdminUser; temporary_password: string | null }>(`/companies/${companyId}/administrators`, payload);
 
     return { user: data.data, temporaryPassword: data.temporary_password };
 }

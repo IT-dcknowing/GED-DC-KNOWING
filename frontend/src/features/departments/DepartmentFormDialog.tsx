@@ -11,21 +11,11 @@ import { SelectField } from '@/components/form/SelectField';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { useCreateDepartment, useUpdateDepartment } from '@/features/departments/useDepartmentsModule';
+import { codeHint } from '@/lib/codes';
 import { applyServerErrors } from '@/lib/serverErrors';
 
-// Décision D7 : 2 à 20 caractères, lettres majuscules, chiffres et tirets. Le serveur contrôle aussi.
+// 02/12/2026 : le code n'est plus saisi, le serveur le génère à partir du nom (ex. TRA-01).
 const schema = z.object({
-    code: z
-        .string()
-        .trim()
-        .transform((value) => value.toUpperCase())
-        .pipe(
-            z
-                .string()
-                .min(2, 'Le code doit contenir au moins 2 caractères.')
-                .max(20, 'Le code ne peut pas dépasser 20 caractères.')
-                .regex(/^[A-Z0-9-]+$/, 'Lettres majuscules, chiffres et tirets uniquement (ex. DEP-01).'),
-        ),
     name: z.string().trim().min(2, 'Saisissez le nom du département (2 caractères minimum).').max(120, 'Nom trop long (120 caractères maximum).'),
     manager_id: z.string(),
 });
@@ -33,7 +23,7 @@ const schema = z.object({
 type FormInput = z.input<typeof schema>;
 type FormValues = z.output<typeof schema>;
 
-const FIELDS = ['code', 'name', 'manager_id'] as const;
+const FIELDS = ['name', 'manager_id'] as const;
 
 type DepartmentFormDialogProps = {
     /** undefined : fenêtre fermée ; null : création ; département (avec ses membres) : modification. */
@@ -59,14 +49,15 @@ export function DepartmentFormDialog({ department, onClose, onSaved }: Departmen
         handleSubmit,
         reset,
         setError,
+        watch,
         formState: { errors },
     } = useForm<FormInput, unknown, FormValues>({ resolver: zodResolver(schema) });
+    const name = watch('name') ?? '';
 
     useEffect(() => {
         if (!open) return;
         setServerError(null);
         reset({
-            code: editing?.code ?? '',
             name: editing?.name ?? '',
             manager_id: editing?.manager ? String(editing.manager.id) : '',
         });
@@ -84,7 +75,7 @@ export function DepartmentFormDialog({ department, onClose, onSaved }: Departmen
                 { onSuccess: (saved) => onSaved(saved, false), onError },
             );
         } else {
-            createMutation.mutate({ code: values.code, name: values.name }, { onSuccess: (saved) => onSaved(saved, true), onError });
+            createMutation.mutate({ name: values.name }, { onSuccess: (saved) => onSaved(saved, true), onError });
         }
     });
 
@@ -111,26 +102,22 @@ export function DepartmentFormDialog({ department, onClose, onSaved }: Departmen
                 {serverError && <FormAlert tone="error">{serverError}</FormAlert>}
                 {!editing && (
                     <FormAlert tone="info">
-                        Le code ne pourra plus être modifié après la création. Le responsable se désigne ensuite, une fois qu'il est
-                        rattaché au département dans « Utilisateurs et rôles ».
+                        Le code est attribué automatiquement à partir du nom et ne se modifie plus ensuite. Le responsable se désigne
+                        ensuite, une fois qu'il est rattaché au département dans « Utilisateurs et rôles ».
                     </FormAlert>
                 )}
 
-                <div className="grid gap-x-3 sm:grid-cols-[minmax(0,180px)_minmax(0,1fr)]">
-                    <IconInput
-                        label="Code"
-                        icon={Hash}
-                        autoComplete="off"
-                        placeholder="DEP-01"
-                        readOnly={!!editing}
-                        aria-readonly={editing ? true : undefined}
-                        data-autofocus={editing ? undefined : true}
-                        error={errors.code?.message}
-                        {...register('code')}
-                    />
-                    <IconInput label="Nom du département" icon={Briefcase} autoComplete="off" data-autofocus={editing ? true : undefined} error={errors.name?.message} {...register('name')} />
-                </div>
-                {editing && <p className="-mt-2 mb-3.5 text-[11.5px] text-ink-3">Le code d'un département n'est pas modifiable.</p>}
+                {editing ? (
+                    <div className="grid gap-x-3 sm:grid-cols-[minmax(0,180px)_minmax(0,1fr)]">
+                        <IconInput label="Code" icon={Hash} value={editing.code} readOnly aria-readonly />
+                        <IconInput label="Nom du département" icon={Briefcase} autoComplete="off" data-autofocus error={errors.name?.message} {...register('name')} />
+                    </div>
+                ) : (
+                    <IconInput label="Nom du département" icon={Briefcase} autoComplete="off" data-autofocus error={errors.name?.message} {...register('name')} />
+                )}
+                <p className="-mt-2 mb-3.5 text-[11.5px] text-ink-3">
+                    {editing ? "Le code d'un département n'est pas modifiable." : `Code : ${codeHint(name)}`}
+                </p>
 
                 {editing && (
                     <SelectField

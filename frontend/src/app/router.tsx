@@ -1,6 +1,6 @@
 import { createBrowserRouter, type RouteObject } from 'react-router';
 
-import { GuestOnly, RequireAuth, RequirePasswordChange } from '@/app/guards';
+import { GuestOnly, RequireAuth, RequireModule, RequirePasswordChange } from '@/app/guards';
 import { AppLayout } from '@/app/layout/AppLayout';
 import { RootLayout } from '@/app/RootLayout';
 import { FullPageStatus } from '@/components/ui/FullPageStatus';
@@ -47,14 +47,14 @@ export const routes: RouteObject[] = [
                             { path: '/administration/utilisateurs', lazy: () => import('@/features/admin/users/route') },
                             { path: '/administration/compagnies', lazy: () => import('@/features/admin/companies/route') },
                             { path: '/explorateur', lazy: () => import('@/features/explorer/route') },
-                            { path: '/clients', lazy: () => import('@/features/clients/route') },
+                            { element: <RequireModule module="clients" />, children: [{ path: '/clients', lazy: () => import('@/features/clients/route') }] },
                             { path: '/departements', lazy: () => import('@/features/departments/route') },
-                            { path: '/exercices', lazy: () => import('@/features/exercises/route') },
+                            { element: <RequireModule module="exercises" />, children: [{ path: '/exercices', lazy: () => import('@/features/exercises/route') }] },
                             { path: '/parametres', lazy: () => import('@/features/settings/route') },
                             { path: '/journal', lazy: () => import('@/features/journal/route') },
                             { path: '/validations', lazy: () => import('@/features/validations/route') },
-                            { path: '/archives', lazy: () => import('@/features/archives/route') },
-                            { path: '/dossiers-permanents', lazy: () => import('@/features/permanent/route') },
+                            { element: <RequireModule module="archives" />, children: [{ path: '/archives', lazy: () => import('@/features/archives/route') }] },
+                            { element: <RequireModule module="permanent" />, children: [{ path: '/dossiers-permanents', lazy: () => import('@/features/permanent/route') }] },
                         ],
                     },
                 ],

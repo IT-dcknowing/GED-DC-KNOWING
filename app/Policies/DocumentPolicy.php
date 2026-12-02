@@ -4,7 +4,6 @@ namespace App\Policies;
 
 use App\Enums\PermissionName;
 use App\Models\Document;
-use App\Models\Folder;
 use App\Models\User;
 use App\Services\Organisation\DocumentValidationService;
 use App\Support\AccessCache;
@@ -112,9 +111,16 @@ class DocumentPolicy
             return true;
         }
 
-        return $user->hasDepartmentScope() && $user->department_id !== null
-            && $document->space === 'client'
-            && isset(AccessCache::departmentClientIds($user)[(int) $document->client_id]);
+        if (! $user->hasDepartmentScope() || $user->department_id === null) {
+            return false;
+        }
+
+        // Entreprise (02/12/2026) : le responsable valide les documents des dossiers de son service.
+        if ($document->space === 'cabinet') {
+            return $document->folder !== null && (int) $document->folder->department_id === (int) $user->department_id;
+        }
+
+        return isset(AccessCache::departmentClientIds($user)[(int) $document->client_id]);
     }
 
     /**

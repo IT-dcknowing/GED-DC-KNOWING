@@ -16,7 +16,7 @@ import { CompanyFormDialog } from '@/features/admin/companies/CompanyFormDialog'
 import { useCompanies, useSetCompanyActive } from '@/features/admin/companies/useCompaniesModule';
 import { TemporaryPasswordDialog } from '@/features/admin/users/TemporaryPasswordDialog';
 
-type TemporaryPassword = { name: string; email: string; password: string; context: 'created' | 'reset' };
+type TemporaryPassword = { name: string; email: string; password: string; context: 'created' | 'reset'; mustChange?: boolean };
 
 /** Module « Compagnies » du Super Administrateur (étape A, décision M1). */
 export function CompaniesPage() {
@@ -170,9 +170,13 @@ export function CompaniesPage() {
             <CompanyAdministratorDialog
                 company={adminFor}
                 onClose={() => setAdminFor(null)}
-                onCreated={(user, password) => {
+                onCreated={(user, password, mustChange) => {
                     setAdminFor(null);
-                    setTemporary({ name: user.name, email: user.email, password, context: 'created' });
+                    if (password) {
+                        setTemporary({ name: user.name, email: user.email, password, context: 'created', mustChange });
+                    } else {
+                        toast({ tone: 'success', title: 'Administrateur créé', message: `${user.name} se connecte avec le mot de passe défini.` });
+                    }
                 }}
             />
 

@@ -12,7 +12,7 @@ type BrandMarkProps = {
  * Marque de la maquette (« logo-mark ») : logo de la compagnie quand il existe,
  * sinon monogramme sur dégradé or.
  */
-export function BrandMark({ size = 'md', logoUrl = null, initials = 'DC' }: BrandMarkProps) {
+export function BrandMark({ size = 'md', logoUrl = null, initials = 'GE' }: BrandMarkProps) {
     const [failed, setFailed] = useState<string | null>(null);
     const box = size === 'lg' ? 'size-[46px] rounded-[13px] text-[17px]' : 'size-[38px] rounded-[10px] text-[15px]';
 
@@ -36,8 +36,8 @@ export function BrandMark({ size = 'md', logoUrl = null, initials = 'DC' }: Bran
 
 /** Deux lettres pour le monogramme : initiales des deux premiers mots du nom. */
 export function brandInitials(name: string | null | undefined): string {
-    if (!name) return 'DC';
+    if (!name) return 'GE';
     const words = name.replace(/[^\p{L}\p{N}\s-]/gu, ' ').split(/[\s-]+/).filter(Boolean);
 
-    return ((words[0]?.charAt(0) ?? '') + (words[1]?.charAt(0) ?? words[0]?.charAt(1) ?? '')).toUpperCase() || 'DC';
+    return ((words[0]?.charAt(0) ?? '') + (words[1]?.charAt(0) ?? words[0]?.charAt(1) ?? '')).toUpperCase() || 'GE';
 }

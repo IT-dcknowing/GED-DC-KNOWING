@@ -7,8 +7,10 @@ use App\Models\Client;
 use App\Models\Company;
 use App\Models\Department;
 use App\Models\User;
+use App\Services\Organisation\FolderService;
 use App\Services\Security\LoginLockoutService;
 use App\Services\Security\PasswordService;
+use Database\Seeders\Concerns\EnsuresTestOrganization;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -27,6 +29,8 @@ use RuntimeException;
  */
 class PostmanTestAccountsSeeder extends Seeder
 {
+    use EnsuresTestOrganization;
+
     public const DOMAIN = 'postman.test';
 
     /** Adresse sans compte, utilisée par la collection pour les cas « adresse inconnue ». */
@@ -77,13 +81,13 @@ class PostmanTestAccountsSeeder extends Seeder
 
             // Étape A : les comptes de test appartiennent à DC-KNOWING, sauf le compte de la plateforme
             // (sans compagnie) et l'administrateur de la seconde compagnie de test.
-            $company = Company::query()->where('code', 'DCK')->firstOrFail();
+            $company = $this->ensureTestOrganization();
             $otherCompany = Company::query()->firstOrCreate(
                 ['code' => self::OTHER_COMPANY_CODE],
                 ['name' => 'Compagnie de test Postman', 'slug' => 'pmtest', 'is_active' => true],
             );
             $otherCompany->forceFill(['is_active' => true])->save();
-            app(\App\Services\Organisation\FolderService::class)->ensureReferenceTree($otherCompany->id);
+            app(FolderService::class)->ensureReferenceTree($otherCompany->id);
 
             $department = Department::withoutGlobalScopes()->firstOrCreate(
                 ['company_id' => $company->id, 'code' => 'DEP-TEST'],

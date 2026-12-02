@@ -4362,10 +4362,8 @@
                                     "    pm.expect(errors, 'erreurs de validation').to.have.property(\"code\");",
                                     "    pm.expect(errors[\"code\"].join(' ')).to.include(\"généré automatiquement\");",
                                     "});",
-                                    "pm.test(\"Erreur sur le champ « department_ids » : « au moins un département »\", function () {",
-                                    "    const errors = pm.response.json().errors || {};",
-                                    "    pm.expect(errors, 'erreurs de validation').to.have.property(\"department_ids\");",
-                                    "    pm.expect(errors[\"department_ids\"].join(' ')).to.include(\"au moins un département\");",
+                                    "pm.test(\"Département facultatif (02/12/2026) : aucune erreur sur department_ids\", function () {",
+                                    "    pm.expect(pm.response.json().errors).to.not.have.property('department_ids');",
                                     "});"
                                 ]
                             }
@@ -7362,6 +7360,8 @@
                                     "    pm.expect(c.code).to.eql(pm.collectionVariables.get('mc_code'));",
                                     "    pm.expect(c.is_active).to.eql(true);",
                                     "    pm.expect(c.users_count).to.eql(0);",
+                                    "    pm.expect(c.type).to.eql('cabinet');",
+                                    "    pm.expect(c.type_label).to.eql('Cabinet');",
                                     "    pm.collectionVariables.set('mc_company_id', c.id);",
                                     "});",
                                     "pm.test(\"Message : « arborescence »\", function () {",
@@ -7382,7 +7382,7 @@
                         "url": "{{base_url}}/api/v1/companies",
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n    \"code\": \"{{mc_code}}\",\n    \"name\": \"POSTMAN COMPAGNIE {{mc_code}}\",\n    \"email\": \"contact@postman.test\"\n}",
+                            "raw": "{\n    \"code\": \"{{mc_code}}\",\n    \"name\": \"POSTMAN COMPAGNIE {{mc_code}}\",\n    \"type\": \"cabinet\",\n    \"email\": \"contact@postman.test\"\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -7422,7 +7422,45 @@
                         "url": "{{base_url}}/api/v1/companies",
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n    \"code\": \"DCK\",\n    \"name\": \"POSTMAN DOUBLON\"\n}",
+                            "raw": "{\n    \"code\": \"DCK\",\n    \"name\": \"POSTMAN DOUBLON\",\n    \"type\": \"cabinet\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "MC.04b Refus d'une compagnie sans type",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 422\", function () {",
+                                    "    pm.response.to.have.status(422);",
+                                    "});",
+                                    "pm.test(\"Erreur sur le type d'organisation\", function () {",
+                                    "    pm.expect(pm.response.json().errors).to.have.property(\"type\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/companies",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"code\": \"PMNOTYPE\",\n    \"name\": \"POSTMAN SANS TYPE\"\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"

@@ -6,6 +6,7 @@ import {
     listCompanies,
     setCompanyActive,
     updateCompany,
+    type CompanyAdministratorPayload,
     type CompanyFilters,
     type CompanyPayload,
 } from '@/api/companies';
@@ -53,7 +54,7 @@ export function useCreateCompanyAdministrator() {
     const invalidate = useInvalidate();
 
     return useMutation({
-        mutationFn: ({ companyId, payload }: { companyId: number; payload: { name: string; email: string } }) =>
+        mutationFn: ({ companyId, payload }: { companyId: number; payload: CompanyAdministratorPayload }) =>
             createCompanyAdministrator(companyId, payload),
         onSuccess: invalidate,
     });

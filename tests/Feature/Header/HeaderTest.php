@@ -103,6 +103,24 @@ class HeaderTest extends TestCase
         $this->actingAs($this->manager)->postJson('/api/v1/notifications/read-all')->assertOk();
     }
 
+    public function test_a_document_of_a_client_without_department_notifies_the_director(): void
+    {
+        // 02/12/2026 : département de suivi facultatif ; aucun responsable de département ne suit ce client.
+        $this->kanga->departments()->detach();
+        $director = $this->makeUser(RoleName::Director, ['name' => 'Directrice']);
+        $gedManager = $this->makeUser(RoleName::GedManager);
+
+        $this->actingAs($gedManager)->post('/api/v1/documents', [
+            'space' => 'client', 'client_id' => $this->kanga->id,
+            'document_type_id' => DocumentType::query()->where('code', 'DECL-TVA')->value('id'),
+            'exercise' => 2026, 'document_date' => '2026-10-31', 'label' => 'TVA sans département',
+            'files' => [UploadedFile::fake()->createWithContent('tva.pdf', "%PDF-1.4\n% sans departement\n%%EOF\n")],
+        ], ['Accept' => 'application/json'])->assertCreated();
+
+        $this->assertSame(1, UserNotification::query()->withoutGlobalScopes()->where('user_id', $director->id)->where('kind', 'document.submitted')->count());
+        $this->assertSame(0, UserNotification::query()->withoutGlobalScopes()->where('user_id', $this->manager->id)->count());
+    }
+
     private function depositTvaAgain(): void
     {
         $this->actingAs($this->collaborator)->post('/api/v1/documents', [

@@ -27,7 +27,7 @@ export type Department = {
     members?: DepartmentMember[];
 };
 
-export type DepartmentCreatePayload = { code: string; name: string };
+export type DepartmentCreatePayload = { code?: string; name: string };
 
 export type DepartmentUpdatePayload = { name?: string; manager_id?: number | null };
 

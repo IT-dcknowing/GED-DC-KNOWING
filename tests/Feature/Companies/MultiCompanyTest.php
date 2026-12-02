@@ -12,6 +12,7 @@ use App\Models\DocumentType;
 use App\Models\Exercise;
 use App\Models\Folder;
 use App\Models\User;
+use App\Services\Organisation\DocumentReferentialService;
 use App\Services\Organisation\ExerciseService;
 use App\Services\Organisation\FolderService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -238,15 +239,18 @@ class MultiCompanyTest extends TestCase
         $platform = $this->makeUser(RoleName::SuperAdmin);
 
         $response = $this->actingAs($platform)->postJson('/api/v1/companies', [
-            'code' => 'nvc', 'name' => 'Nouveau cabinet', 'email' => 'contact@nouveau.test',
+            'code' => 'nvc', 'name' => 'Nouveau cabinet', 'email' => 'contact@nouveau.test', 'type' => 'cabinet',
         ])->assertCreated()
             ->assertJsonPath('data.code', 'NVC')
+            ->assertJsonPath('data.type', 'cabinet')
             ->assertJsonPath('data.is_active', true)
             ->assertJsonPath('data.users_count', 0);
 
         $companyId = $response->json('data.id');
         $this->assertSame(8, Folder::withoutGlobalScopes()->where('company_id', $companyId)->whereNull('parent_id')->count());
         $this->assertSame(39, DocumentType::withoutGlobalScopes()->where('company_id', $companyId)->count());
+        // Départements par défaut d'un cabinet (02/12/2026).
+        $this->assertSame(['AUDIT', 'COMPTA', 'FISCAL', 'JURIDIQUE', 'SOCIAL'], Department::withoutGlobalScopes()->where('company_id', $companyId)->orderBy('code')->pluck('code')->all());
         $this->assertSame(
             'NVC',
             AuditLog::query()->where('event', AuditEvent::CompanyCreated->value)->sole()->details['company']['code'],
@@ -258,7 +262,8 @@ class MultiCompanyTest extends TestCase
     public function test_the_referential_codes_fit_the_database_columns(): void
     {
         // SQLite ne contrôle pas la longueur des colonnes : le contrôle est fait ici (catégorie 20, type 10).
-        foreach (\App\Services\Organisation\DocumentReferentialService::REFERENTIAL as $categoryCode => [, , $types]) {
+        $all = DocumentReferentialService::REFERENTIAL + DocumentReferentialService::ENTREPRISE;
+        foreach ($all as $categoryCode => [, , $types]) {
             $this->assertLessThanOrEqual(20, mb_strlen($categoryCode), $categoryCode);
 
             foreach ($types as [$typeCode]) {
@@ -272,7 +277,7 @@ class MultiCompanyTest extends TestCase
     {
         $platform = $this->makeUser(RoleName::SuperAdmin);
 
-        $this->actingAs($platform)->postJson('/api/v1/companies', ['code' => 'D-K', 'name' => 'X'])
+        $this->actingAs($platform)->postJson('/api/v1/companies', ['code' => 'D_K', 'name' => 'X'])
             ->assertUnprocessable()->assertJsonValidationErrors(['code']);
         $this->actingAs($platform)->postJson('/api/v1/companies', ['code' => 'DCK', 'name' => 'Doublon'])
             ->assertUnprocessable()->assertJsonValidationErrors(['code']);

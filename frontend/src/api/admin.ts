@@ -47,6 +47,8 @@ export type RoleInfo = {
     is_system?: boolean;
     scope?: RoleScope;
     locked?: boolean;
+    /** Droits adaptés par l'organisation du compte (02/12/2026) ; faux : catalogue commun. */
+    customized?: boolean;
 };
 
 export type RolesCatalog = {
@@ -56,6 +58,8 @@ export type RolesCatalog = {
     scopes?: { key: RoleScope; label: string }[];
     /** Le compte peut créer et modifier les groupes (Super Administrateur). */
     canManage?: boolean;
+    /** Le compte adapte les droits des groupes pour son organisation (Administrateur, 02/12/2026). */
+    canCustomize?: boolean;
 };
 
 export type DepartmentRef = { id: number; code: string; name: string };
@@ -112,7 +116,7 @@ export async function unlockUser(id: number): Promise<string> {
 export async function listRoles(): Promise<RolesCatalog> {
     const { data } = await api.get<{
         data: RoleInfo[];
-        meta: { permissions: PermissionInfo[]; modules?: string[]; scopes?: { key: RoleScope; label: string }[]; can_manage?: boolean };
+        meta: { permissions: PermissionInfo[]; modules?: string[]; scopes?: { key: RoleScope; label: string }[]; can_manage?: boolean; can_customize?: boolean };
     }>('/admin/roles');
 
     return {
@@ -121,6 +125,7 @@ export async function listRoles(): Promise<RolesCatalog> {
         modules: data.meta.modules,
         scopes: data.meta.scopes,
         canManage: data.meta.can_manage ?? false,
+        canCustomize: data.meta.can_customize ?? false,
     };
 }
 
@@ -153,6 +158,27 @@ export async function createRole(payload: RolePayload): Promise<RoleInfo> {
 
 export async function updateRole(id: number, payload: Partial<RolePayload>): Promise<RoleInfo> {
     const { data } = await api.patch<{ data: RoleInfo }>(`/admin/roles/${id}`, payload);
+
+    return data.data;
+}
+
+/** Suppression d'un groupe créé sur la plateforme (jamais un rôle système) ; ses membres rejoignent `replacement`. */
+export async function deleteRole(id: number, replacement?: string): Promise<string> {
+    const { data } = await api.delete<{ message: string }>(`/admin/roles/${id}`, { data: replacement ? { replacement } : {} });
+
+    return data.message;
+}
+
+/** Droits d'un groupe adaptés pour l'organisation du compte (02/12/2026). */
+export async function customizeRole(id: number, permissions: string[]): Promise<RoleInfo> {
+    const { data } = await api.put<{ data: RoleInfo }>(`/admin/roles/${id}/organisation`, { permissions });
+
+    return data.data;
+}
+
+/** Le groupe reprend, dans l'organisation du compte, les droits du catalogue commun. */
+export async function resetRoleCustomization(id: number): Promise<RoleInfo> {
+    const { data } = await api.delete<{ data: RoleInfo }>(`/admin/roles/${id}/organisation`);
 
     return data.data;
 }

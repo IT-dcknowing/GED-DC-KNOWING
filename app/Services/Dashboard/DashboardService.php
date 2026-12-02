@@ -9,8 +9,10 @@ use App\Models\Company;
 use App\Models\Department;
 use App\Models\Document;
 use App\Models\Exercise;
+use App\Models\Folder;
 use App\Models\User;
 use App\Services\Security\LoginLockoutService;
+use Illuminate\Database\Eloquent\Builder;
 use Spatie\Permission\Models\Role;
 
 /**
@@ -42,6 +44,10 @@ class DashboardService
      */
     private function company(User $user): array
     {
+        if (! $user->hasOrganizationModule('clients')) {
+            return $this->enterprise($user);
+        }
+
         $clients = Client::query()->visibleTo($user);
         $exercises = Exercise::query()->visibleTo($user);
         $year = (int) now()->year;
@@ -106,6 +112,60 @@ class DashboardService
     }
 
     /**
+     * Tableau de bord d'une entreprise (02/12/2026) : services, documents et contrats ; pas de
+     * clients ni d'exercices.
+     *
+     * @return array<string, mixed>
+     */
+    private function enterprise(User $user): array
+    {
+        $validator = $user->checkPermissionTo(PermissionName::DocumentsValidate->value);
+        $workflow = $validator
+            ? Document::query()->validatableBy($user)
+            : Document::query()->visibleTo($user)->where('depositor_id', $user->id);
+        $visible = Document::query()->visibleTo($user);
+        $contracts = (clone $visible)->whereHas('type', fn ($t) => $t->whereIn('code', ['CONTRAT', 'AVENANT', 'CONV']))->count();
+
+        $services = Department::query()->where('is_active', true)->orderBy('name')->get();
+        $folderService = Folder::query()->whereNotNull('department_id')->pluck('department_id', 'id');
+        $perService = (clone $visible)->whereIn('folder_id', $folderService->keys())->selectRaw('folder_id, count(*) as total')->groupBy('folder_id')->pluck('total', 'folder_id')
+            ->reduce(function (array $carry, $total, $folderId) use ($folderService) {
+                $service = (int) $folderService[$folderId];
+                $carry[$service] = ($carry[$service] ?? 0) + (int) $total;
+
+                return $carry;
+            }, []);
+
+        $kpis = [
+            $this->kpi('services', 'Services actifs', $services->count(), 'briefcase', '/departements'),
+            $this->kpi('documents', 'Documents visibles', (clone $visible)->count(), 'file-text', '/explorateur'),
+            $this->kpi('pending', 'En attente de validation', (clone $workflow)->whereIn('status', [Document::STATUS_PENDING, Document::STATUS_REVIEW])->count(), 'clock', '/validations', $validator ? null : 'Vos dépôts'),
+            $this->kpi('rejected', 'Documents rejetés', (clone $workflow)->where('status', Document::STATUS_REJECTED)->count(), 'circle-x', '/validations', $validator ? null : 'Vos dépôts', 'red'),
+            $this->kpi('month', 'Déposés ce mois-ci', (clone $visible)->where('created_at', '>=', now()->startOfMonth())->count(), 'upload', '/explorateur', null, 'green'),
+            $this->kpi('contracts', 'Contrats', $contracts, 'file-signature', '/explorateur'),
+        ];
+
+        $alerts = [];
+
+        if ($user->can(PermissionName::UsersManage->value)) {
+            $alerts = [...$alerts, ...$this->accountAlerts(User::query()->where('company_id', $user->company_id))];
+        }
+
+        if ($user->roleScope() === 'nominatif') {
+            $alerts[] = $this->alert('gold', 'shield', 'Votre profil ne voit que les dossiers qui vous sont ouverts nominativement.', null);
+        }
+
+        return [
+            'scope' => 'company',
+            'organization_type' => 'entreprise',
+            'kpis' => $kpis,
+            'departments' => $services->map(fn (Department $d) => ['id' => $d->id, 'code' => $d->code, 'name' => $d->name, 'documents' => (int) ($perService[$d->id] ?? 0)])->values()->all(),
+            'activity' => $this->activity($user),
+            'alerts' => $alerts,
+        ];
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function platform(User $user): array
@@ -160,7 +220,7 @@ class DashboardService
     }
 
     /**
-     * @param  \Illuminate\Database\Eloquent\Builder<User>  $users
+     * @param  Builder<User>  $users
      * @return list<array<string, mixed>>
      */
     private function accountAlerts($users): array
@@ -182,7 +242,7 @@ class DashboardService
     /**
      * Comptes verrouillés : table login_lockouts, indexée par l'empreinte de l'adresse e-mail.
      *
-     * @param  \Illuminate\Database\Eloquent\Builder<User>  $users
+     * @param  Builder<User>  $users
      */
     private function lockedCount($users): int
     {

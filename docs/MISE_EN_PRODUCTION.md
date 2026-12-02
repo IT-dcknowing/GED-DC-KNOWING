@@ -1,0 +1,196 @@
+# Mise en production sur cPanel
+
+Hébergement cPanel avec Terminal (SSH), PHP 8.3 ou plus, application sur le domaine principal (`public_html`). Le code se déploie depuis la branche `main` du dépôt GitHub `IT-dcknowing/GED-DC-KNOWING`.
+
+## Organisation sur le serveur
+
+```
+/home/UTILISATEUR/
+├── ged-dc-knowing/          application Laravel (code, vendor, .env, storage) : HORS du web
+└── public_html/             seul dossier accessible depuis le navigateur
+    ├── .well-known/  cgi-bin/  .htaccess  .user.ini  php.ini   ← créés par cPanel : à CONSERVER
+    ├── index.php             point d'entrée de l'API (deploy/cpanel/index.php)
+    ├── index.html, assets/…  interface compilée (frontend/dist)
+    └── favicon.svg, …
+```
+
+Ni le `.env`, ni les clés de chiffrement, ni les fichiers chiffrés ne sont dans `public_html`.
+
+## Limites d'un hébergement mutualisé
+
+| Fonction | Sur cPanel mutualisé |
+|----------|----------------------|
+| Chiffrement des documents, toutes les fonctions de l'application | Oui |
+| Lecture du texte des PDF, recherche dans le contenu, valeurs proposées | Oui (bibliothèque PHP) |
+| Traitements en arrière-plan | Oui, par le cron (`GED_QUEUE_VIA_SCHEDULER=true`), chaque minute |
+| Antivirus ClamAV | En général non (sauf si l'hébergeur fournit un démon `clamd` accessible) : fichiers « Non analysés » |
+| OCR des images et des PDF scannés, aperçu des fichiers Office | Non (Tesseract, LibreOffice et dossier en mémoire non installables) |
+
+Pour l'antivirus, l'OCR et la conversion Office, un serveur VPS est nécessaire (voir `docs/conception/TRAITEMENTS_DOCUMENTS.md`).
+
+## 1. Préparation dans cPanel
+
+1. **Version de PHP** (MultiPHP Manager) : PHP 8.3 (ou 8.4) pour le domaine.
+2. **Extensions PHP** (« Select PHP Version » › Extensions, selon l'hébergeur) : `openssl`, `sodium`, `pdo_mysql`, `mbstring`, `fileinfo`, `gd`, `zip`, `xml`, `curl`, `bcmath`, `intl`, OPcache.
+3. **Base de données** (MySQL Database Wizard) : créer une base et un utilisateur avec tous les droits sur elle. Noter les noms complets (préfixés par l'utilisateur cPanel) et le mot de passe.
+4. **Adresse d'envoi des e-mails** (Email Accounts) : par exemple `noreply@domaine`. Noter le serveur SMTP, le port (465) et le mot de passe.
+5. **SSL** (SSL/TLS Status) : vérifier que AutoSSL a délivré le certificat du domaine.
+
+## 2. Récupérer le code (Terminal)
+
+Le dépôt est privé : autoriser le serveur à le lire avec une clé de déploiement en lecture seule.
+
+```bash
+ssh-keygen -t ed25519 -C "deploiement GED" -f ~/.ssh/ged_deploy -N ""
+cat ~/.ssh/ged_deploy.pub
+```
+
+Ajouter cette clé publique dans GitHub : dépôt › Settings › Deploy keys › Add deploy key (sans écriture). Puis :
+
+```bash
+cat >> ~/.ssh/config <<'EOF'
+Host github-ged
+    HostName github.com
+    User git
+    IdentityFile ~/.ssh/ged_deploy
+EOF
+cd ~
+git clone -b module/gestion-documents git@github-ged:IT-dcknowing/GED-DC-KNOWING.git ged-dc-knowing
+cd ged-dc-knowing
+php -v          # doit afficher 8.3 ou plus ; sinon utiliser /opt/cpanel/ea-php83/root/usr/bin/php
+composer -V     # si absent : php -r "copy('https://getcomposer.org/installer','composer-setup.php');" && php composer-setup.php
+composer install --no-dev --optimize-autoloader     # ou : php composer.phar install --no-dev --optimize-autoloader
+```
+
+## 3. Fichier .env de production
+
+```bash
+cp .env.example .env
+php artisan key:generate
+php artisan ged:keys-generate --id=k2026     # clé maîtresse : copier la ligne affichée
+php artisan ged:keys-generate --id=index     # clé d'empreinte : garder seulement la partie après « index: »
+```
+
+Éditer `.env` (Gestionnaire de fichiers de cPanel ou `nano .env`) :
+
+```
+APP_NAME="GED DC-KNOWING"
+APP_ENV=production
+APP_DEBUG=false
+APP_URL=https://DOMAINE
+APP_LOCALE=fr
+APP_FALLBACK_LOCALE=fr
+APP_FAKER_LOCALE=fr_FR
+LOG_LEVEL=warning
+
+DB_CONNECTION=mysql
+DB_HOST=localhost
+DB_PORT=3306
+DB_DATABASE=utilisateur_ged
+DB_USERNAME=utilisateur_ged
+DB_PASSWORD=...
+
+SESSION_DRIVER=database
+SESSION_LIFETIME=30
+SESSION_SECURE_COOKIE=true
+SANCTUM_STATEFUL_DOMAINS=DOMAINE,www.DOMAINE
+FRONTEND_URL=https://DOMAINE
+
+CACHE_STORE=file
+QUEUE_CONNECTION=database
+GED_QUEUE_VIA_SCHEDULER=true
+
+MAIL_MAILER=smtp
+MAIL_HOST=mail.DOMAINE
+MAIL_PORT=465
+MAIL_SCHEME=smtps
+MAIL_USERNAME=noreply@DOMAINE
+MAIL_PASSWORD=...
+MAIL_FROM_ADDRESS=noreply@DOMAINE
+MAIL_FROM_NAME="GED DC-KNOWING"
+GED_PLATFORM_NAME=GED
+
+GED_DOCUMENT_KEYS=k2026:CLE_MAITRESSE_BASE64
+GED_DOCUMENT_ACTIVE_KEY=k2026
+GED_DOCUMENT_INDEX_KEY=CLE_EMPREINTE_BASE64
+GED_CLAMAV_ENABLED=false
+```
+
+**Sauvegarder immédiatement les trois valeurs `GED_DOCUMENT_*` (et `APP_KEY`) dans un coffre de mots de passe, hors du serveur.** Leur perte rend les documents définitivement illisibles. Ne jamais reprendre les clés du poste de développement.
+
+## 4. Base de données et premier compte
+
+```bash
+php artisan migrate --force
+php artisan db:seed --force                       # rôles, arborescence, référentiel documentaire (aucune donnée de test)
+php artisan ged:create-admin adresse@dcknowing.com --name="Nom Prénom"
+```
+
+La dernière commande demande le mot de passe du compte (10 caractères au moins, avec une majuscule, une minuscule et un chiffre), puis sa confirmation. Ce compte est le Super Administrateur de la plateforme, désigné compte principal. Le mot de passe est saisi masqué dans le terminal : il n'apparaît ni dans l'historique, ni dans les journaux, ni dans le code.
+
+**Aucune organisation n'est créée par les migrations sur une installation neuve.** Le Super Administrateur crée chaque organisation dans le module Compagnies, en choisissant son type (Cabinet ou Entreprise, définitif), puis son administrateur, qui paramètre services ou départements, comptes et, pour un cabinet, clients. DC-KNOWING se crée comme les autres (type Cabinet).
+
+Si le Super Administrateur existe déjà mais que son mot de passe est inconnu (base reprise d'un autre poste, par exemple) :
+
+```bash
+php artisan ged:admin-password adresse@dcknowing.com
+```
+
+La commande ne crée aucun compte : elle accepte uniquement un Super Administrateur existant, demande le nouveau mot de passe masqué avec confirmation, réactive le compte, lève un éventuel verrouillage, ferme ses sessions ouvertes et journalise l'opération (jamais le mot de passe).
+
+## 5. Dossier public_html
+
+1. **Interface** : sur le poste de développement, `cd frontend`, `npm ci`, `npm run build`, puis compresser le **contenu** de `frontend/dist` en `dist.zip`. Dans cPanel, envoyer `dist.zip` dans `public_html`, l'extraire, puis supprimer le zip.
+2. **Point d'entrée de l'API** : `cp ~/ged-dc-knowing/deploy/cpanel/index.php ~/public_html/index.php`.
+3. **Règles** : ouvrir `~/public_html/.htaccess` et **ajouter à la fin** le contenu de `deploy/cpanel/htaccess-ged.txt`, sans supprimer les lignes existantes (version de PHP).
+
+## 6. Mise en cache, cron, droits
+
+```bash
+cd ~/ged-dc-knowing
+chmod -R ug+rwX storage bootstrap/cache
+php artisan optimize
+```
+
+Dans cPanel › Cron Jobs, ajouter (chaque minute) :
+
+```
+* * * * * cd /home/UTILISATEUR/ged-dc-knowing && /opt/cpanel/ea-php83/root/usr/bin/php artisan schedule:run >> /dev/null 2>&1
+```
+
+Le cron lance le traitement des documents (file), l'ouverture des exercices au 1er janvier, la synthèse du lundi et la reprise des traitements.
+
+## 7. Vérifications
+
+1. `https://DOMAINE/up` affiche une page « Application up ».
+2. `https://DOMAINE` affiche l'écran de connexion ; se connecter avec le compte créé.
+3. Créer l'organisation DC-KNOWING (type Cabinet) et son administrateur, puis (avec lui) un département, un client, et déposer un document : la fiche indique « Contenu indexé » (texte, PDF avec texte) dans la minute qui suit.
+4. `php artisan ged:documents-verify` : tous les fichiers intacts.
+5. Mot de passe oublié : l'e-mail arrive.
+
+## Mises à jour suivantes
+
+```bash
+cd ~/ged-dc-knowing
+php artisan down
+git pull origin module/gestion-documents
+composer install --no-dev --optimize-autoloader
+php artisan migrate --force
+php artisan optimize
+php artisan queue:restart
+php artisan up
+```
+
+Puis, si l'interface a changé : nouvelle compilation (`npm run build`) et remplacement du contenu de `public_html` (sauf `index.php`, `.htaccess`, `.user.ini`, `php.ini`, `.well-known`, `cgi-bin`).
+
+## Sauvegardes
+
+- Base : cPanel › Backup, ou `mysqldump` planifié.
+- Fichiers : `~/ged-dc-knowing/storage/app/private` (documents chiffrés et logos).
+- Clés et `.env` : dans un coffre, à part.
+- Tester une restauration avant la mise en service.
+
+## Avant la mise en ligne
+
+- Corriger les 5 alertes de sécurité signalées par `composer audit` (composants Symfony).
+- Faire valider les pages légales et les textes du cabinet.

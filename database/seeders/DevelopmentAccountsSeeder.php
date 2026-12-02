@@ -4,11 +4,11 @@ namespace Database\Seeders;
 
 use App\Enums\AuditEvent;
 use App\Enums\RoleName;
-use App\Models\Company;
 use App\Models\Department;
 use App\Models\User;
 use App\Services\Security\AuditLogger;
 use App\Services\Security\PasswordService;
+use Database\Seeders\Concerns\EnsuresTestOrganization;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -25,6 +25,8 @@ use RuntimeException;
  */
 class DevelopmentAccountsSeeder extends Seeder
 {
+    use EnsuresTestOrganization;
+
     public const DOMAIN = 'ged.test';
 
     private const ACCOUNTS = [
@@ -50,7 +52,7 @@ class DevelopmentAccountsSeeder extends Seeder
         $this->call(RolesAndPermissionsSeeder::class);
 
         // Étape A : comptes rattachés à DC-KNOWING, sauf le Super Administrateur (compte de la plateforme).
-        $companyId = (int) Company::query()->where('code', 'DCK')->value('id');
+        $companyId = $this->ensureTestOrganization()->id;
 
         $department = Department::withoutGlobalScopes()->firstOrCreate(
             ['company_id' => $companyId, 'code' => 'DEP-TEST'],

@@ -8,6 +8,7 @@ use App\Models\Document;
 use App\Models\Exercise;
 use App\Models\User;
 use App\Models\UserNotification;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Throwable;
 
@@ -17,7 +18,8 @@ use Throwable;
  * Chaque famille obéit à son interrupteur des Paramètres (notify.*). Une notification ne fait
  * jamais échouer l'action qui la déclenche, et l'auteur de l'action n'est jamais notifié.
  *
- * - N1 dépôt soumis : Responsables des départements qui suivent le client ; Espace Cabinet : Directeur.
+ * - N1 dépôt soumis : Responsables des départements qui suivent le client (Directeur pour un client
+ *   sans département) ; Espace Cabinet : Directeur.
  * - Validation, rejet : le déposant.
  * - N2 archivage : proposition aux comptes qui confirment ; confirmation, refus, retrait à l'auteur
  *   de la proposition ; réouverture au Directeur et au Responsable GED.
@@ -30,11 +32,15 @@ class NotificationService
     public function documentSubmitted(Document $document, User $actor): void
     {
         $this->safely(function () use ($document, $actor) {
-            $recipients = $document->space === 'cabinet'
+            $serviceId = $document->space === 'cabinet' ? $document->folder?->department_id : null;
+            $recipients = $serviceId !== null
+                // Entreprise (02/12/2026) : le responsable du service du dossier.
+                ? $this->companyUsers((int) $document->company_id)->role(RoleName::DepartmentManager->value)->where('department_id', $serviceId)->get()
+                : ($document->space === 'cabinet' || ($document->client !== null && ! $document->client->departments()->exists())
                 ? $this->companyUsers((int) $document->company_id)->role(RoleName::Director->value)->get()
                 : $this->companyUsers((int) $document->company_id)->role(RoleName::DepartmentManager->value)
                     ->whereIn('department_id', $document->client?->departments()->pluck('departments.id') ?? collect())
-                    ->get();
+                    ->get());
 
             $this->send($recipients, $actor, 'notify.deposit', 'document.submitted', 'stamp',
                 'Document à valider : « '.$document->label.' » ('.($document->client?->name ?? 'Espace Cabinet').'), déposé par '.$actor->name.'.',
@@ -59,7 +65,7 @@ class NotificationService
     public function archiveProposed(Exercise $exercise, User $actor): void
     {
         $this->safely(function () use ($exercise, $actor) {
-            $recipients = $this->companyUsers((int) $exercise->company_id)->permission(PermissionName::ArchivesConfirm->value)->get()
+            $recipients = $this->companyUsers((int) $exercise->company_id)->get()->filter(fn (User $u) => $u->checkPermissionTo(PermissionName::ArchivesConfirm->value))
                 ->filter(fn (User $u) => Exercise::query()->visibleTo($u)->whereKey($exercise->id)->exists());
 
             $this->send($recipients, $actor, 'notify.archive', 'archive.proposed', 'archive',
@@ -100,7 +106,7 @@ class NotificationService
     public function storageAlert(int $companyId, User $actor, int $percent, string $used, string $quota): void
     {
         $this->safely(function () use ($companyId, $percent, $used, $quota) {
-            $recipients = $this->companyUsers($companyId)->permission(PermissionName::SettingsDocumentary->value)->get();
+            $recipients = $this->companyUsers($companyId)->get()->filter(fn (User $u) => $u->checkPermissionTo(PermissionName::SettingsDocumentary->value));
 
             foreach ($recipients as $user) {
                 UserNotification::create([
@@ -123,7 +129,7 @@ class NotificationService
     public function virusDetected(Document $document, string $signature): void
     {
         $this->safely(function () use ($document, $signature) {
-            $recipients = $this->companyUsers((int) $document->company_id)->permission(PermissionName::SettingsDocumentary->value)->get();
+            $recipients = $this->companyUsers((int) $document->company_id)->get()->filter(fn (User $u) => $u->checkPermissionTo(PermissionName::SettingsDocumentary->value));
 
             foreach ($recipients as $user) {
                 UserNotification::create([
@@ -156,7 +162,7 @@ class NotificationService
     }
 
     /**
-     * @return \Illuminate\Database\Eloquent\Builder<User>
+     * @return Builder<User>
      */
     private function companyUsers(int $companyId)
     {

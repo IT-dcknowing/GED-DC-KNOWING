@@ -25,6 +25,7 @@ export function CompaniesTable({ companies, onEdit, onAddAdministrator, onToggle
                     <tr>
                         <th scope="col" className={headerClass}>Code</th>
                         <th scope="col" className={headerClass}>Compagnie</th>
+                        <th scope="col" className={headerClass}>Type</th>
                         <th scope="col" className={headerClass}>Administrateurs</th>
                         <th scope="col" className={`${headerClass} text-right`}>Comptes</th>
                         <th scope="col" className={`${headerClass} text-right`}>Stockage</th>
@@ -48,6 +49,7 @@ export function CompaniesTable({ companies, onEdit, onAddAdministrator, onToggle
                                     <span className="block text-[13.5px] font-semibold text-ebene">{company.name}</span>
                                     {contact && <span className="mt-0.5 block text-[11.5px] text-ink-3">{contact}</span>}
                                 </td>
+                                <td className="px-3 py-2.5 align-top text-[12.5px] whitespace-nowrap text-ink-2">{company.type_label ?? 'Cabinet'}</td>
                                 <td className="px-3 py-2.5 align-top text-[12.5px]">
                                     {administrators.length === 0 ? (
                                         <span className="text-ink-3">Aucun administrateur</span>

@@ -223,7 +223,7 @@ describe('gestion par les profils autorisés', () => {
         expect(await screen.findByText('CLI-0003 · NOUVELLE AFFAIRE SAS')).toBeInTheDocument();
     }, 15000);
 
-    it('refuse une dénomination trop courte et l’absence de département (C1)', async () => {
+    it('refuse une dénomination trop courte (C1)', async () => {
         renderApp(PATH);
 
         await userEvent.click(await screen.findByRole('button', { name: 'Ajouter un client' }, LAZY));
@@ -232,8 +232,21 @@ describe('gestion par les profils autorisés', () => {
         await userEvent.click(within(dialog).getByRole('button', { name: 'Créer le client' }));
 
         expect(await within(dialog).findByText('Saisissez la dénomination du client (3 caractères minimum).')).toBeInTheDocument();
-        expect(within(dialog).getByText('Sélectionnez au moins un département de suivi (RG-02).')).toBeInTheDocument();
         expect(createClient).not.toHaveBeenCalled();
+    }, 15000);
+
+    it('crée un client sans département, le département étant facultatif', async () => {
+        vi.mocked(createClient).mockResolvedValue({ ...IVOIRE, id: 9, code: 'CLI-0009', name: 'SANS DEPARTEMENT SARL', departments: [] });
+        renderApp(PATH);
+
+        await userEvent.click(await screen.findByRole('button', { name: 'Ajouter un client' }, LAZY));
+        const dialog = await screen.findByRole('dialog', { name: 'Nouveau client' });
+        expect(within(dialog).getByText('Départements associés (facultatif)')).toBeInTheDocument();
+        await userEvent.type(within(dialog).getByLabelText('Dénomination *'), 'sans departement sarl');
+        await userEvent.click(within(dialog).getByRole('button', { name: 'Créer le client' }));
+
+        await waitFor(() => expect(createClient).toHaveBeenCalledTimes(1));
+        expect(vi.mocked(createClient).mock.calls[0]![0]).toEqual(expect.objectContaining({ name: 'SANS DEPARTEMENT SARL', department_ids: [] }));
     }, 15000);
 
     it('modifie un client sans jamais envoyer son code (C4)', async () => {

@@ -2,8 +2,11 @@
 
 namespace App\Models;
 
+use App\Enums\PermissionName;
 use App\Enums\RoleName;
+use App\Models\Scopes\CompanyScope;
 use App\Notifications\ResetPasswordNotification;
+use App\Services\Security\CompanyRoleService;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -12,6 +15,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Collection;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 use Spatie\Permission\Traits\HasRoles;
 
 #[Fillable(['name', 'email', 'password', 'department_id', 'company_id', 'is_active'])]
@@ -19,7 +25,12 @@ use Spatie\Permission\Traits\HasRoles;
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, HasRoles, Notifiable;
+    use HasFactory, Notifiable;
+
+    use HasRoles {
+        hasPermissionViaRole as protected catalogueHasPermissionViaRole;
+        getPermissionsViaRoles as protected catalogueGetPermissionsViaRoles;
+    }
 
     /**
      * Get the attributes that should be cast.
@@ -53,7 +64,7 @@ class User extends Authenticatable
     public function department(): BelongsTo
     {
         // Le département d'un compte est toujours dans sa compagnie : il reste lisible par le Super Administrateur.
-        return $this->belongsTo(Department::class)->withoutGlobalScope(\App\Models\Scopes\CompanyScope::class);
+        return $this->belongsTo(Department::class)->withoutGlobalScope(CompanyScope::class);
     }
 
     /**
@@ -85,9 +96,42 @@ class User extends Authenticatable
     /**
      * Enregistrement du rôle du compte (rôle système ou créé depuis l'interface, étape D).
      */
-    public function roleRecord(): ?\Spatie\Permission\Models\Role
+    public function roleRecord(): ?Role
     {
         return $this->roles->first();
+    }
+
+    /**
+     * Droits du groupe dans l'organisation du compte (02/12/2026) : ceux adaptés par son
+     * Administrateur s'il y en a, sinon ceux du catalogue commun.
+     *
+     * @return list<string>|null null : le groupe garde les droits du catalogue
+     */
+    public function organizationRolePermissions(): ?array
+    {
+        $role = $this->company_id ? $this->roleRecord() : null;
+
+        return $role ? app(CompanyRoleService::class)->override((int) $this->company_id, $role) : null;
+    }
+
+    protected function hasPermissionViaRole(Permission $permission): bool
+    {
+        $override = $this->organizationRolePermissions();
+
+        return $override === null
+            ? $this->catalogueHasPermissionViaRole($permission)
+            : in_array($permission->name, $override, true);
+    }
+
+    public function getPermissionsViaRoles(): Collection
+    {
+        $override = $this->organizationRolePermissions();
+
+        if ($override === null) {
+            return $this->catalogueGetPermissionsViaRoles();
+        }
+
+        return Permission::query()->where('guard_name', 'web')->whereIn('name', $override)->get()->sort()->values();
     }
 
     /** Code du rôle (ex. « collaborateur »), y compris pour un rôle créé depuis l'interface. */
@@ -150,6 +194,14 @@ class User extends Authenticatable
     /**
      * @return BelongsTo<Company, $this>
      */
+    /**
+     * L'organisation du compte dispose-t-elle de ce module (02/12/2026) ? Compte de la plateforme : non.
+     */
+    public function hasOrganizationModule(string $module): bool
+    {
+        return (bool) $this->company?->hasModule($module);
+    }
+
     public function company(): BelongsTo
     {
         return $this->belongsTo(Company::class);
@@ -162,7 +214,7 @@ class User extends Authenticatable
     public function canDelegateTo(User $delegateUser, string $operation): bool
     {
         // 1. Vérifier que l'utilisateur a la permission de créer des délégations
-        if (! $this->can(\App\Enums\PermissionName::DelegationCreate->value)) {
+        if (! $this->can(PermissionName::DelegationCreate->value)) {
             return false;
         }
 
