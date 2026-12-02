@@ -210,18 +210,23 @@ class RoleManagementTest extends TestCase
             'key' => 'assistant_compta', 'label' => 'Assistant comptable', 'scope' => 'departement', 'permissions' => ['documents.upload'],
         ])->assertCreated()->json('data.id');
 
-        // Groupe utilisé : refus, aucun compte ne doit rester sans groupe.
+        // Groupe utilisé (02/12/2026) : ses membres sont déplacés dans le groupe de remplacement choisi.
         $member = $this->makeUser(RoleName::Collaborator);
         $member->syncRoles(['assistant_compta']);
         $this->actingAs($platform)->deleteJson("/api/v1/admin/roles/{$id}")
-            ->assertUnprocessable()->assertJsonValidationErrors(['role' => '1 membre(s)']);
+            ->assertUnprocessable()->assertJsonValidationErrors(['replacement' => '1 membre(s)']);
+        $this->actingAs($platform)->deleteJson("/api/v1/admin/roles/{$id}", ['replacement' => 'super_admin'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['replacement']);
 
-        $member->syncRoles([RoleName::Collaborator->value]);
-        $this->actingAs($platform)->deleteJson("/api/v1/admin/roles/{$id}")->assertOk()->assertJsonPath('message', 'Groupe supprimé.');
+        $this->actingAs($platform)->deleteJson("/api/v1/admin/roles/{$id}", ['replacement' => 'stagiaire'])
+            ->assertOk()->assertJsonPath('message', 'Groupe supprimé.');
         $this->assertDatabaseMissing('roles', ['name' => 'assistant_compta']);
+        $this->assertSame('stagiaire', $member->fresh()->roleName()?->value);
         $log = AuditLog::query()->where('event', AuditEvent::RoleDeleted->value)->sole();
         $this->assertSame('assistant_compta', $log->details['role']);
         $this->assertSame(['documents.upload'], $log->details['permissions']);
+        $this->assertSame(1, $log->details['members_moved']);
+        $this->assertSame('stagiaire', $log->details['replacement']);
 
         // Rôle système : jamais supprimé.
         $director = Role::findByName('directeur', 'web');

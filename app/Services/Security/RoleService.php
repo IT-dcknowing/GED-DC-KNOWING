@@ -103,10 +103,11 @@ class RoleService
     }
 
     /**
-     * Supprime un groupe créé sur la plateforme. Un rôle système ne se supprime jamais ; un groupe qui a
-     * encore des membres non plus (toutes compagnies confondues), pour ne laisser aucun compte sans groupe.
+     * Supprime un groupe créé sur la plateforme. Un rôle système ne se supprime jamais. Ses membres
+     * (toutes compagnies confondues) sont d'abord déplacés dans le groupe de remplacement choisi
+     * (02/12/2026), pour ne laisser aucun compte sans groupe.
      */
-    public function delete(Role $role, User $actor): void
+    public function delete(Role $role, User $actor, ?string $replacement = null): void
     {
         if ($role->is_system || RoleName::tryFrom($role->name) !== null) {
             throw ValidationException::withMessages([
@@ -114,20 +115,38 @@ class RoleService
             ]);
         }
 
-        $members = DB::table(config('permission.table_names.model_has_roles'))->where('role_id', $role->id)->count();
-        if ($members > 0) {
-            throw ValidationException::withMessages([
-                'role' => "Ce groupe a encore {$members} membre(s). Changez d'abord leur groupe, puis supprimez-le.",
-            ]);
+        $members = User::role($role->name)->get();
+        $target = null;
+
+        if ($members->isNotEmpty()) {
+            $target = $replacement !== null ? Role::query()->where('guard_name', 'web')->where('name', $replacement)->first() : null;
+
+            if ($target === null) {
+                throw ValidationException::withMessages([
+                    'replacement' => "Ce groupe a {$members->count()} membre(s) : choisissez le groupe qui les accueillera.",
+                ]);
+            }
+            if ($target->is($role) || RoleName::tryFrom($target->name)?->isPlatformRole()) {
+                throw ValidationException::withMessages([
+                    'replacement' => 'Choisissez un autre groupe d\'organisation pour accueillir les membres.',
+                ]);
+            }
         }
 
         $details = [
             'role' => $role->name,
             'label' => $role->label,
             'permissions' => $role->permissions->pluck('name')->sort()->values()->all(),
+            'members_moved' => $members->count(),
+            'replacement' => $target?->name,
         ];
 
-        DB::transaction(fn () => $role->delete());
+        DB::transaction(function () use ($role, $members, $target) {
+            foreach ($members as $member) {
+                $member->syncRoles([$target->name]);
+            }
+            $role->delete();
+        });
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         $this->audit->log(AuditEvent::RoleDeleted, true, details: $details, actor: $actor);

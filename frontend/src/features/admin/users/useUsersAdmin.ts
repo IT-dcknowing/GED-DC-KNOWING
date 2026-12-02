@@ -141,7 +141,10 @@ export function useUpdateRole() {
 export function useDeleteRole() {
     const invalidate = useInvalidate();
 
-    return useMutation({ mutationFn: (id: number) => deleteRole(id), onSuccess: invalidate });
+    return useMutation({
+        mutationFn: ({ id, replacement }: { id: number; replacement?: string }) => deleteRole(id, replacement),
+        onSuccess: invalidate,
+    });
 }
 
 export function useUpdateUserPermissions() {

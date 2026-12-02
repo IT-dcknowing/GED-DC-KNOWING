@@ -65,6 +65,8 @@ export function GroupsPanel() {
     const updateRole = useUpdateRole();
     const deleteRole = useDeleteRole();
     const [confirmDelete, setConfirmDelete] = useState(false);
+    const [replacement, setReplacement] = useState("");
+    const [replacementError, setReplacementError] = useState(false);
     const feedbackRef = useRef<HTMLDivElement>(null);
 
     const roles = catalog.data?.roles ?? [];
@@ -128,9 +130,18 @@ export function GroupsPanel() {
             feedbackRef.current?.scrollIntoView?.({ block: "nearest" });
     }, [feedback.length]);
 
+    // Groupes pouvant accueillir les membres d'un groupe supprimé : jamais celui de la plateforme.
+    const replacements = roles.filter(
+        (r) => r.key !== current?.key && r.key !== "super_admin",
+    );
+
     const remove = () => {
         if (!current?.id) return;
-        deleteRole.mutate(current.id, {
+        if (memberCount > 0 && !replacement) {
+            setReplacementError(true);
+            return;
+        }
+        deleteRole.mutate({ id: current.id, replacement: memberCount > 0 ? replacement : undefined }, {
             onSuccess: (message) => {
                 setConfirmDelete(false);
                 setSelected(
@@ -562,13 +573,11 @@ export function GroupsPanel() {
                                 <Button
                                     variant="secondary"
                                     className="mr-auto"
-                                    onClick={() => setConfirmDelete(true)}
-                                    disabled={memberCount > 0}
-                                    title={
-                                        memberCount > 0
-                                            ? "Changez d'abord le groupe de ses membres."
-                                            : undefined
-                                    }
+                                    onClick={() => {
+                                        setReplacement("");
+                                        setReplacementError(false);
+                                        setConfirmDelete(true);
+                                    }}
                                     icon={
                                         <Trash2
                                             aria-hidden="true"
@@ -578,12 +587,6 @@ export function GroupsPanel() {
                                 >
                                     Supprimer le groupe
                                 </Button>
-                            )}
-                            {deletable && memberCount > 0 && (
-                                <span className="text-[12px] text-ink-3">
-                                    Suppression possible une fois le groupe
-                                    vide.
-                                </span>
                             )}
                             {!creating && !locked && !dirty && (
                                 <span className="text-[12px] text-ink-3">
@@ -642,9 +645,38 @@ export function GroupsPanel() {
                 onConfirm={remove}
                 onCancel={() => setConfirmDelete(false)}
             >
-                Le groupe et ses droits sont supprimés définitivement. Aucun
-                compte n'en fait partie. L'opération est enregistrée dans le
-                journal.
+                <p>
+                    Le groupe et ses droits sont supprimés définitivement.
+                    L'opération est enregistrée dans le journal.
+                </p>
+                {memberCount > 0 && (
+                    <label className="mt-3 block">
+                        <span className="mb-[5px] block text-xs font-semibold text-ink-2">
+                            Groupe qui accueille ses {memberCount} membre(s) *
+                        </span>
+                        <select
+                            className="h-[38px] w-full rounded-[9px] border border-line bg-white px-3 text-[13.5px] text-ink focus:border-or focus:outline-none"
+                            value={replacement}
+                            aria-invalid={replacementError || undefined}
+                            onChange={(event) => {
+                                setReplacement(event.target.value);
+                                setReplacementError(false);
+                            }}
+                        >
+                            <option value="">Choisir un groupe</option>
+                            {replacements.map((r) => (
+                                <option key={r.key} value={r.key}>
+                                    {r.label} ({r.key})
+                                </option>
+                            ))}
+                        </select>
+                        {replacementError && (
+                            <span role="alert" className="mt-1 block text-xs text-danger">
+                                Choisissez le groupe qui accueillera les membres.
+                            </span>
+                        )}
+                    </label>
+                )}
             </ConfirmDialog>
         </div>
     );

@@ -468,17 +468,28 @@ describe('groupes d’utilisateurs (étape D)', () => {
         expect(await screen.findByText('Groupe supprimé.')).toBeInTheDocument();
     });
 
-    it('bloque la suppression d’un groupe qui a encore des membres', async () => {
+    it('supprime un groupe qui a des membres en les déplaçant dans le groupe choisi', async () => {
         const custom = { id: 12, key: 'assistant_compta', is_system: false, scope: 'departement' as const, locked: false, label: 'Assistant comptable', description: '', users_count: 1, permissions: [] };
         vi.mocked(listRoles).mockResolvedValue({ ...CATALOG, roles: [...CATALOG.roles, custom], canManage: true });
+        vi.mocked(deleteRole).mockResolvedValue('Groupe supprimé.');
         const user = userEvent.setup();
         renderApp(PATH);
 
         await user.click(await screen.findByRole('tab', { name: /Groupes d'utilisateurs/ }));
         await user.click(within(await screen.findByRole('region', { name: "Groupes d'accès" })).getByRole('button', { name: 'assistant_compta' }));
         const sheet = screen.getByRole('region', { name: 'Fiche du groupe' });
-        expect(await within(sheet).findByRole('button', { name: 'Supprimer le groupe' })).toBeDisabled();
-        expect(within(sheet).getByText('Suppression possible une fois le groupe vide.')).toBeInTheDocument();
+        await user.click(await within(sheet).findByRole('button', { name: 'Supprimer le groupe' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Supprimer ce groupe ?' });
+
+        const select = within(dialog).getByRole('combobox', { name: /accueille ses 1 membre/ });
+        expect(within(select).queryByRole('option', { name: /super_admin/ })).not.toBeInTheDocument();
+        await user.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
+        expect(await within(dialog).findByText('Choisissez le groupe qui accueillera les membres.')).toBeInTheDocument();
+        expect(deleteRole).not.toHaveBeenCalled();
+
+        await user.selectOptions(select, 'auditeur');
+        await user.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
+        await waitFor(() => expect(deleteRole).toHaveBeenCalledWith(12, 'auditeur'));
     });
 
     it('affiche les règles de connexion en consultation', async () => {
