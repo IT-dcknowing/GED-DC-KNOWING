@@ -36,6 +36,8 @@ class UserResource extends JsonResource
                 'id' => $this->company->id,
                 'code' => $this->company->code,
                 'name' => $this->company->name,
+                // Fiche d'identité (02/12/2026) : appellation courte affichée dans l'en-tête.
+                'short_name' => $this->company->short_name,
                 // Étape C : logo affiché dans l'espace de la compagnie ; null sans logo.
                 'logo_url' => $this->company->ownLogoUrl(),
                 // Nature de l'organisation (02/12/2026) : l'interface n'affiche que ses modules.

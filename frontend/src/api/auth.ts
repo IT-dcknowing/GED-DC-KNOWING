@@ -16,6 +16,8 @@ export type CurrentUser = {
         id: number;
         code: string | null;
         name: string;
+        /** Sigle (fiche d'identité, 02/12/2026) : appellation courte affichée dans l'en-tête. */
+        short_name?: string | null;
         logo_url?: string | null;
         /** Type d'organisation (02/12/2026) : il conditionne les modules et l'espace interne. */
         type?: OrganizationType;

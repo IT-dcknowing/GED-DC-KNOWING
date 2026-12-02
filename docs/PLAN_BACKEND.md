@@ -576,7 +576,15 @@ Développé le 27/11/2026. Décisions Q-10, MAN-05 et E1 à E4 : voir `docs/DECI
 - **Identité :** plus d'organisation codée en dur (e-mails au nom de l'organisation du compte, `GED_PLATFORM_NAME` et `VITE_PLATFORM_NAME` sinon) ; DC-KNOWING n'est plus créée par les migrations sur une installation neuve ; les seeders de test la créent au besoin.
 - **Super Administrateur :** commande `ged:admin-password` pour définir sur le serveur le mot de passe du Super Administrateur existant.
 - **Tests :** `EnterpriseOrganizationTest` (8 tests : paramétrage, modules refusés, nommage, type figé, visibilité et validation par service, tableau de bord, isolation), `PlatformAdminPasswordCommandTest` (3), seeders sur installation neuve ; interface : formulaire de type, menu et tableau de bord d'une entreprise, accès direct refusé, Explorateur à un seul espace.
-- **Reste à faire :** fiche d'identité documentaire par organisation (raison sociale, sigle, forme juridique, RCCM, NCC, contacts, signataire, pied de page, cachet) et identifiants du premier administrateur saisis à la création de l'organisation.
+- **Reste à faire :** identifiants du premier administrateur saisis à la création de l'organisation.
+
+### Fiche d'identité de l'organisation (02/12/2026, À valider)
+
+- **Champs :** raison sociale, sigle, forme juridique, RCCM, DFE, adresse, téléphone, e-mail, signataire (nom et fonction), logo et cachet ; migration `2026_12_02_140000` (`short_name`, `legal_form`, `signatory_name`, `signatory_title`, `stamp_path`).
+- **Qui la tient :** le Super Administrateur à la création et dans le module Compagnies ; l'Administrateur de l'organisation dans Paramètres (`GET` et `PATCH /api/v1/company/identity`, permission `settings.manage`). Code, type et quota restent au Super Administrateur.
+- **Cachet :** image PNG, JPG ou WebP de 2 Mo au plus, sur le disque privé (`stamps/{compagnie}`), servie uniquement à l'Administrateur de l'organisation (`/api/v1/company/stamp`) et au Super Administrateur (`/api/v1/companies/{id}/stamp`) ; import et retrait journalisés. Conservé pour les futurs documents générés.
+- **Utilisation :** sigle dans la barre latérale et le fil d'Ariane ; e-mail de réinitialisation au nom du sigle, avec raison sociale, immatriculation et coordonnées ; export du journal nommé avec le code de l'organisation, raison sociale et date d'export en tête du fichier.
+- **Tests :** `CompanyIdentityTest` (5 tests : création, mise à jour par l'Administrateur, accès réservé, cachet, e-mail), export du journal ; interface : fiche dans Paramètres, champs à la création d'une organisation.
 
 ### Lot 6.4 : Alertes d'échéances CGA (optionnel, Bloqué)
 

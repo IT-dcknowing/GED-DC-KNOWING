@@ -181,8 +181,14 @@ describe('module Compagnies', () => {
 
         await userEvent.click(within(dialog).getByRole('radio', { name: /Entreprise/ }));
         expect(within(dialog).getByText(/services par défaut/)).toBeInTheDocument();
+        // Fiche d'identité (02/12/2026) : sigle, forme juridique et signataire dès la création.
+        await userEvent.type(within(dialog).getByLabelText('Sigle'), 'ACME');
+        await userEvent.type(within(dialog).getByLabelText('Forme juridique'), 'SARL');
+        await userEvent.type(within(dialog).getByLabelText('Signataire'), 'Awa Koné');
         await userEvent.click(within(dialog).getByRole('button', { name: 'Créer la compagnie' }));
-        await waitFor(() => expect(createCompany).toHaveBeenCalledWith(expect.objectContaining({ code: 'ACME', type: 'entreprise' })));
+        await waitFor(() => expect(createCompany).toHaveBeenCalledWith(expect.objectContaining({
+            code: 'ACME', type: 'entreprise', short_name: 'ACME', legal_form: 'SARL', signatory_name: 'Awa Koné', signatory_title: null,
+        })));
     }, 20000);
 
     it('affiche le type et le fige en modification', async () => {

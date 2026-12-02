@@ -22,6 +22,11 @@ class CompanyResource extends JsonResource
             'id' => $this->id,
             'code' => $this->code,
             'name' => $this->name,
+            // Fiche d'identité (02/12/2026).
+            'short_name' => $this->short_name,
+            'legal_form' => $this->legal_form,
+            'signatory_name' => $this->signatory_name,
+            'signatory_title' => $this->signatory_title,
             'rccm' => $this->rccm,
             'dfe' => $this->dfe,
             'address' => $this->address,
@@ -35,6 +40,7 @@ class CompanyResource extends JsonResource
             'storage_quota_gb' => $this->storage_quota_gb,
             'storage_used_bytes' => (int) ($this->storage_used_bytes ?? 0),
             'logo_url' => $this->logoUrl(),
+            'stamp_url' => $this->stampUrl(),
             'users_count' => $this->whenCounted('users'),
             'administrators' => $this->whenLoaded('administrators', fn () => $this->administrators->map(fn ($user) => [
                 'id' => $user->id,

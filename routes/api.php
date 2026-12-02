@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BulkDocumentController;
 use App\Http\Controllers\Api\V1\ClientController;
 use App\Http\Controllers\Api\V1\CompanyController;
+use App\Http\Controllers\Api\V1\CompanyIdentityController;
 use App\Http\Controllers\Api\V1\CompanyLogoController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\DelegationController;
@@ -251,6 +252,10 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::get('/companies/{company}/logo', [CompanyLogoController::class, 'show'])->name('companies.logo.show');
             Route::post('/companies/{company}/logo', [CompanyLogoController::class, 'update'])->name('companies.logo.update');
             Route::delete('/companies/{company}/logo', [CompanyLogoController::class, 'destroy'])->name('companies.logo.destroy');
+            // Fiche d'identité (02/12/2026) : cachet de chaque organisation.
+            Route::get('/companies/{company}/stamp', [CompanyIdentityController::class, 'showStamp'])->name('companies.stamp.show');
+            Route::post('/companies/{company}/stamp', [CompanyIdentityController::class, 'updateStamp'])->name('companies.stamp.update');
+            Route::delete('/companies/{company}/stamp', [CompanyIdentityController::class, 'destroyStamp'])->name('companies.stamp.destroy');
         });
 
         /*
@@ -261,6 +266,12 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::middleware('permission:settings.manage')->group(function () {
             Route::post('/company/logo', [CompanyLogoController::class, 'updateOwn'])->name('company.logo.update');
             Route::delete('/company/logo', [CompanyLogoController::class, 'destroyOwn'])->name('company.logo.destroy');
+            // Fiche d'identité de mon organisation (02/12/2026) ; le cachet n'est servi qu'à l'Administrateur.
+            Route::get('/company/identity', [CompanyIdentityController::class, 'show'])->name('company.identity.show');
+            Route::patch('/company/identity', [CompanyIdentityController::class, 'update'])->name('company.identity.update');
+            Route::get('/company/stamp', [CompanyIdentityController::class, 'showOwnStamp'])->name('company.stamp.show');
+            Route::post('/company/stamp', [CompanyIdentityController::class, 'updateOwnStamp'])->name('company.stamp.update');
+            Route::delete('/company/stamp', [CompanyIdentityController::class, 'destroyOwnStamp'])->name('company.stamp.destroy');
         });
 
         /*

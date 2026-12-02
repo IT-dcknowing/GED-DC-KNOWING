@@ -108,12 +108,19 @@ class ActivityJournalTest extends TestCase
         $csv = $response->streamedContent();
 
         $this->assertStringStartsWith("\xEF\xBB\xBF", $csv);
-        $this->assertStringContainsString('attachment; filename=journal-activite_', (string) $response->headers->get('Content-Disposition'));
+        $this->assertStringContainsString('attachment; filename=journal-activite_DCK_', (string) $response->headers->get('Content-Disposition'));
         $lines = array_values(array_filter(explode("\n", trim(substr($csv, 3)))));
-        $this->assertCount(2, $lines);
-        $this->assertStringStartsWith('Horodatage;Utilisateur;E-mail;Catégorie;Action', $lines[0]);
-        $this->assertStringContainsString('Suppression logique de document', $lines[1]);
-        $this->assertStringContainsString(';"\'=HYPERLINK(""x"").pdf";', $lines[1]);
+        // Fiche d'identité (02/12/2026) : l'organisation et la date d'export en tête du fichier.
+        $this->assertStringStartsWith('"Journal d\'activité";', $lines[0]);
+        $this->assertStringContainsString('DC-KNOWING', $lines[0]);
+        $this->assertStringContainsString('Exporté le', $csv);
+        $header = array_search(true, array_map(fn ($line) => str_starts_with($line, 'Horodatage;'), $lines), true);
+        $this->assertIsInt($header);
+        $rows = array_slice($lines, $header + 1);
+        $this->assertCount(1, $rows);
+        $this->assertStringStartsWith('Horodatage;Utilisateur;E-mail;Catégorie;Action', $lines[$header]);
+        $this->assertStringContainsString('Suppression logique de document', $rows[0]);
+        $this->assertStringContainsString(';"\'=HYPERLINK(""x"").pdf";', $rows[0]);
         $this->assertStringNotContainsString('KANGA', $csv);
 
         $export = AuditLog::query()->where('event', AuditEvent::JournalExported->value)->sole();

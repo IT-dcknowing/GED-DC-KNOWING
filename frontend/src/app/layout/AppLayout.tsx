@@ -201,7 +201,9 @@ function Sidebar({ className = '', onClose, collapsed = false, onToggleCollapsed
             <div className={`flex min-h-16 items-center gap-3 border-b border-contour/15 ${collapsed ? 'justify-center px-0' : 'px-4'}`}>
                 <BrandMark logoUrl={user?.company?.logo_url ?? null} initials={brandInitials(user?.company?.name ?? PLATFORM_NAME)} />
                 <div className={`min-w-0 flex-1 ${collapsed ? 'hidden' : ''}`}>
-                    <p className="truncate font-display text-sm font-extrabold tracking-wide text-[#f6efdd]">{user?.company?.name ?? (user ? `Plateforme ${PLATFORM_NAME}` : PLATFORM_NAME)}</p>
+                    <p className="truncate font-display text-sm font-extrabold tracking-wide text-[#f6efdd]" title={user?.company?.name}>
+                        {user?.company ? user.company.short_name || user.company.name : user ? `Plateforme ${PLATFORM_NAME}` : PLATFORM_NAME}
+                    </p>
                     <p className="text-[10.5px] tracking-[0.16em] text-contour uppercase">{user?.company?.type === 'entreprise' ? 'GED · Entreprise' : user?.company ? 'GED · Cabinet' : 'Gestion documentaire'}</p>
                 </div>
                 {onClose && (
@@ -314,7 +316,7 @@ function Breadcrumbs() {
     const { pathname } = useLocation();
     const current =
         NAV_GROUPS.flatMap((group) => group.items).find((item) => item.to === pathname)?.label ?? EXTRA_CRUMBS[pathname] ?? null;
-    const root = user?.company ? `GED ${user.company.name}` : 'Plateforme GED';
+    const root = user?.company ? `GED ${user.company.short_name || user.company.name}` : 'Plateforme GED';
 
     return (
         <nav aria-label="Fil d'Ariane" className="hidden min-w-0 flex-1 items-center gap-1 sm:flex">

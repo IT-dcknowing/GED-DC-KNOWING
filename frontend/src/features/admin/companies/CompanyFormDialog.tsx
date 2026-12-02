@@ -1,12 +1,20 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
-import { Building, FileText, HardDrive, Hash, Landmark, Mail, MapPin, Phone, Save } from 'lucide-react';
+import { BadgeCheck, Building, FileText, HardDrive, Hash, Landmark, Mail, MapPin, Phone, Save, Scale, UserRound } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 
 import type { OrganizationType } from '@/api/auth';
-import { ORGANIZATION_TYPES, removeCompanyLogo, uploadCompanyLogo, type Company, type CompanyPayload } from '@/api/companies';
+import {
+    ORGANIZATION_TYPES,
+    removeCompanyLogo,
+    removeCompanyStamp,
+    uploadCompanyLogo,
+    uploadCompanyStamp,
+    type Company,
+    type CompanyPayload,
+} from '@/api/companies';
 import { FormAlert } from '@/components/form/FormAlert';
 import { IconInput } from '@/components/form/IconInput';
 import { Button } from '@/components/ui/Button';
@@ -19,6 +27,10 @@ const schema = z.object({
     code: z.string().trim(),
     type: z.string(),
     name: z.string().trim().min(2, 'Saisissez le nom de la compagnie (2 caractères minimum).').max(160, 'Nom trop long (160 caractères maximum).'),
+    short_name: z.string().trim().max(30, 'Sigle trop long (30 caractères maximum).'),
+    legal_form: z.string().trim().max(60, 'Forme juridique trop longue (60 caractères maximum).'),
+    signatory_name: z.string().trim().max(120, 'Nom du signataire trop long (120 caractères maximum).'),
+    signatory_title: z.string().trim().max(120, 'Fonction du signataire trop longue (120 caractères maximum).'),
     rccm: z.string().trim().max(60, 'RCCM trop long (60 caractères maximum).'),
     dfe: z.string().trim().max(60, 'Numéro DFÉ trop long (60 caractères maximum).'),
     address: z.string().trim().max(255, 'Adresse trop longue (255 caractères maximum).'),
@@ -30,7 +42,7 @@ const schema = z.object({
 
 type FormValues = z.infer<typeof schema>;
 
-const FIELDS = ['code', 'type', 'name', 'rccm', 'dfe', 'address', 'phone', 'email', 'storage_quota_gb'] as const;
+const FIELDS = ['code', 'type', 'name', 'short_name', 'legal_form', 'rccm', 'dfe', 'address', 'phone', 'email', 'signatory_name', 'signatory_title', 'storage_quota_gb'] as const;
 
 type CompanyFormDialogProps = {
     /** undefined : fenêtre fermée ; null : création ; compagnie : modification. */
@@ -51,6 +63,7 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
     const updateMutation = useUpdateCompany();
     const [serverError, setServerError] = useState<string | null>(null);
     const [logoUrl, setLogoUrl] = useState<string | null>(null);
+    const [stampUrl, setStampUrl] = useState<string | null>(null);
     const queryClient = useQueryClient();
 
     const {
@@ -66,10 +79,15 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
         if (!open) return;
         setServerError(null);
         setLogoUrl(editing?.logo_url ?? null);
+        setStampUrl(editing?.stamp_url ?? null);
         reset({
             code: editing?.code ?? '',
             type: editing?.type ?? '',
             name: editing?.name ?? '',
+            short_name: editing?.short_name ?? '',
+            legal_form: editing?.legal_form ?? '',
+            signatory_name: editing?.signatory_name ?? '',
+            signatory_title: editing?.signatory_title ?? '',
             rccm: editing?.rccm ?? '',
             dfe: editing?.dfe ?? '',
             address: editing?.address ?? '',
@@ -97,6 +115,10 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
 
         const payload: CompanyPayload = {
             name: values.name,
+            short_name: blankToNull(values.short_name),
+            legal_form: blankToNull(values.legal_form),
+            signatory_name: blankToNull(values.signatory_name),
+            signatory_title: blankToNull(values.signatory_title),
             rccm: blankToNull(values.rccm),
             dfe: blankToNull(values.dfe),
             address: blankToNull(values.address),
@@ -187,6 +209,11 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
                 </div>
 
                 <div className="grid gap-x-3 sm:grid-cols-2">
+                    <IconInput label="Sigle" icon={BadgeCheck} placeholder="Ex. ACME" error={errors.short_name?.message} {...register('short_name')} />
+                    <IconInput label="Forme juridique" icon={Scale} placeholder="Ex. SARL, SA, SAS" error={errors.legal_form?.message} {...register('legal_form')} />
+                </div>
+
+                <div className="grid gap-x-3 sm:grid-cols-2">
                     <IconInput label="RCCM" icon={FileText} placeholder="CI-ABJ-2026-B-00000" error={errors.rccm?.message} {...register('rccm')} />
                     <IconInput label="Numéro DFÉ" icon={Landmark} placeholder="0000000 X 0" error={errors.dfe?.message} {...register('dfe')} />
                 </div>
@@ -196,6 +223,11 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
                 <div className="grid gap-x-3 sm:grid-cols-2">
                     <IconInput label="Téléphone" icon={Phone} error={errors.phone?.message} {...register('phone')} />
                     <IconInput label="E-mail" icon={Mail} type="email" error={errors.email?.message} {...register('email')} />
+                </div>
+
+                <div className="grid gap-x-3 sm:grid-cols-2">
+                    <IconInput label="Signataire" icon={UserRound} placeholder="Nom et prénom" error={errors.signatory_name?.message} {...register('signatory_name')} />
+                    <IconInput label="Fonction du signataire" icon={BadgeCheck} placeholder="Ex. Directeur général" error={errors.signatory_title?.message} {...register('signatory_title')} />
                 </div>
 
                 <div className="grid gap-x-3 sm:grid-cols-2">
@@ -222,6 +254,23 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
                         onRemove={async () => {
                             await removeCompanyLogo(editing.id);
                             setLogoUrl(null);
+                        }}
+                        onChanged={() => void queryClient.invalidateQueries({ queryKey: ['companies'] })}
+                    />
+                </section>
+            )}
+
+            {editing && (
+                <section aria-label="Cachet de la compagnie" className="mt-3.5 border-t border-line-soft pt-3.5">
+                    <h3 className="mb-1 text-[11px] font-extrabold tracking-[1px] text-ebene uppercase">Cachet de la compagnie</h3>
+                    <p className="mb-2.5 text-[12px] text-ink-3">Visible uniquement par le Super Administrateur et l’Administrateur de l’organisation.</p>
+                    <LogoUploader
+                        noun="cachet"
+                        currentUrl={stampUrl}
+                        onUpload={async (file) => setStampUrl(await uploadCompanyStamp(editing.id, file))}
+                        onRemove={async () => {
+                            await removeCompanyStamp(editing.id);
+                            setStampUrl(null);
                         }}
                         onChanged={() => void queryClient.invalidateQueries({ queryKey: ['companies'] })}
                     />

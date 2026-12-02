@@ -23,7 +23,10 @@ use Illuminate\Support\Str;
  */
 class CompanyService
 {
-    private const EDITABLE = ['name', 'rccm', 'dfe', 'address', 'phone', 'email', 'storage_quota_gb'];
+    /** Fiche d'identité (02/12/2026), modifiable aussi par l'Administrateur de la compagnie. */
+    public const IDENTITY = ['name', 'short_name', 'legal_form', 'rccm', 'dfe', 'address', 'phone', 'email', 'signatory_name', 'signatory_title'];
+
+    private const EDITABLE = [...self::IDENTITY, 'storage_quota_gb'];
 
     public function __construct(
         private readonly AuditLogger $audit,
@@ -75,7 +78,25 @@ class CompanyService
      */
     public function update(Company $company, array $data, User $actor): Company
     {
-        $company->fill(array_intersect_key($data, array_flip(self::EDITABLE)));
+        return $this->apply($company, array_intersect_key($data, array_flip(self::EDITABLE)), $actor);
+    }
+
+    /**
+     * Fiche d'identité modifiée par l'Administrateur de la compagnie : ni code, ni type, ni quota.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function updateIdentity(Company $company, array $data, User $actor): Company
+    {
+        return $this->apply($company, array_intersect_key($data, array_flip(self::IDENTITY)), $actor);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function apply(Company $company, array $data, User $actor): Company
+    {
+        $company->fill($data);
         $changes = array_keys($company->getDirty());
         $company->save();
 

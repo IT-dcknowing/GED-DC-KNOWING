@@ -40,6 +40,8 @@ enum AuditEvent: string
     case UserPermissionsUpdated = 'admin.user.permissions_updated';
     case CompanyLogoUpdated = 'admin.company.logo_updated';
     case CompanyLogoRemoved = 'admin.company.logo_removed';
+    case CompanyStampUpdated = 'admin.company.stamp_updated';
+    case CompanyStampRemoved = 'admin.company.stamp_removed';
     case FolderCreated = 'admin.folder.created';
     case FolderRenamed = 'admin.folder.renamed';
     case FolderMoved = 'admin.folder.moved';
@@ -117,6 +119,8 @@ enum AuditEvent: string
             self::UserPermissionsUpdated => 'Modification des habilitations supplémentaires',
             self::CompanyLogoUpdated => 'Logo de la compagnie importé ou remplacé',
             self::CompanyLogoRemoved => 'Logo de la compagnie retiré',
+            self::CompanyStampUpdated => 'Cachet de la compagnie importé ou remplacé',
+            self::CompanyStampRemoved => 'Cachet de la compagnie retiré',
             self::FolderCreated => 'Création de dossier',
             self::FolderRenamed => 'Renommage de dossier',
             self::FolderMoved => 'Déplacement de dossier',

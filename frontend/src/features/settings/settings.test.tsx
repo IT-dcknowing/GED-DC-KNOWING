@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fetchCurrentUser, type CurrentUser } from '@/api/auth';
-import { removeOwnLogo, uploadOwnLogo } from '@/api/companies';
+import { fetchOwnIdentity, removeOwnLogo, updateOwnIdentity, uploadOwnLogo, uploadOwnStamp, type CompanyIdentity } from '@/api/companies';
 import { computeName, fetchSettings, updateDocumentType, updateSettings, type SettingsOverview } from '@/api/settings';
 import { renderApp } from '@/test/renderWithRouter';
 
@@ -20,7 +20,17 @@ vi.mock('@/api/companies', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/api/companies')>()),
     uploadOwnLogo: vi.fn(),
     removeOwnLogo: vi.fn(),
+    fetchOwnIdentity: vi.fn(),
+    updateOwnIdentity: vi.fn(),
+    uploadOwnStamp: vi.fn(),
+    removeOwnStamp: vi.fn(),
 }));
+
+const IDENTITY: CompanyIdentity = {
+    code: 'DCK', type: 'cabinet', type_label: 'Cabinet', name: 'DC-KNOWING', short_name: null, legal_form: null,
+    rccm: null, dfe: null, address: null, phone: null, email: null, signatory_name: null, signatory_title: null,
+    logo_url: null, stamp_url: null,
+};
 
 vi.mock('@/api/settings', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/api/settings')>()),
@@ -81,13 +91,20 @@ beforeEach(() => {
     vi.mocked(uploadOwnLogo).mockReset().mockResolvedValue('/api/v1/company/logo?v=1');
     vi.mocked(removeOwnLogo).mockReset().mockResolvedValue(undefined);
     vi.mocked(fetchSettings).mockReset().mockResolvedValue(OVERVIEW);
+    vi.mocked(fetchOwnIdentity).mockReset().mockResolvedValue(IDENTITY);
+    vi.mocked(updateOwnIdentity).mockReset();
+    vi.mocked(uploadOwnStamp).mockReset();
     vi.mocked(updateSettings).mockReset().mockResolvedValue(OVERVIEW.settings);
     vi.mocked(updateDocumentType).mockReset().mockResolvedValue({ ...OVERVIEW.types[0]!, is_active: false });
     vi.mocked(computeName).mockReset().mockResolvedValue('2026-11-30_CLI-0001_FACT-ACH_Orange-CI_Abonnement-fibre-mars.pdf');
 });
 
-function fileInput(): HTMLInputElement {
-    return document.querySelector('input[type="file"]') as HTMLInputElement;
+function fileInput(container: ParentNode = document): HTMLInputElement {
+    return container.querySelector('input[type="file"]') as HTMLInputElement;
+}
+
+function logoCard(): HTMLElement {
+    return screen.getByRole('heading', { name: 'Logo de la compagnie' }).closest('section') as HTMLElement;
 }
 
 describe('paramètres de la compagnie : logo', () => {
@@ -100,7 +117,7 @@ describe('paramètres de la compagnie : logo', () => {
         expect(within(card).getByText('Aucun logo')).toBeInTheDocument();
 
         const logo = new File(['png'], 'logo.png', { type: 'image/png' });
-        fireEvent.change(fileInput(), { target: { files: [logo] } });
+        fireEvent.change(fileInput(card), { target: { files: [logo] } });
 
         expect(await within(card).findByText('Aperçu : le logo n’est pas encore enregistré.')).toBeInTheDocument();
         expect(within(card).getByAltText('Aperçu du nouveau logo')).toHaveAttribute('src', 'blob:apercu');
@@ -115,7 +132,7 @@ describe('paramètres de la compagnie : logo', () => {
         renderApp(PATH);
 
         await screen.findByRole('heading', { level: 1, name: 'Paramètres' }, LAZY);
-        fireEvent.change(fileInput(), { target: { files: [new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' })] } });
+        fireEvent.change(fileInput(logoCard()), { target: { files: [new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' })] } });
 
         expect(await screen.findByText('Le logo doit être une image PNG, JPG ou WebP.')).toBeInTheDocument();
         expect(uploadOwnLogo).not.toHaveBeenCalled();
@@ -131,6 +148,41 @@ describe('paramètres de la compagnie : logo', () => {
 
         await waitFor(() => expect(removeOwnLogo).toHaveBeenCalled());
         expect(await screen.findByText('Logo retiré.')).toBeInTheDocument();
+    }, 15000);
+});
+
+describe('paramètres de la compagnie : fiche d’identité', () => {
+    it('l’Administrateur complète et enregistre la fiche d’identité', async () => {
+        const user = userEvent.setup();
+        vi.mocked(updateOwnIdentity).mockResolvedValue({ ...IDENTITY, short_name: 'DCK', legal_form: 'SARL', signatory_name: 'Awa Koné' });
+        renderApp(PATH);
+
+        const card = await screen.findByRole('region', { name: "Fiche d'identité de l'organisation" }, LAZY);
+        expect(await within(card).findByText('Code DCK · Cabinet')).toBeInTheDocument();
+        expect(within(card).getByRole('button', { name: 'Enregistrer la fiche' })).toBeDisabled();
+
+        await user.type(within(card).getByLabelText('Sigle'), 'DCK');
+        await user.type(within(card).getByLabelText('Forme juridique'), 'SARL');
+        await user.type(within(card).getByLabelText('Signataire'), 'Awa Koné');
+        await user.click(within(card).getByRole('button', { name: 'Enregistrer la fiche' }));
+
+        await waitFor(() => expect(updateOwnIdentity).toHaveBeenCalledTimes(1));
+        expect(vi.mocked(updateOwnIdentity).mock.calls[0]![0]).toEqual(expect.objectContaining({
+            name: 'DC-KNOWING', short_name: 'DCK', legal_form: 'SARL', signatory_name: 'Awa Koné', phone: null,
+        }));
+        expect(vi.mocked(updateOwnIdentity).mock.calls[0]![0]).not.toHaveProperty('code');
+        expect(await screen.findByText('Fiche d’identité enregistrée')).toBeInTheDocument();
+        expect(within(card).getByRole('region', { name: "Cachet de l'organisation" })).toHaveTextContent('Aucun cachet');
+    }, 30000);
+
+    it('le Responsable GED ne voit pas la fiche modifiable', async () => {
+        vi.mocked(fetchCurrentUser).mockResolvedValue({ ...ADMIN, role: { key: 'resp_ged', label: 'Responsable GED' }, permissions: ['settings.documentary'] });
+        vi.mocked(fetchSettings).mockResolvedValue({ ...OVERVIEW, can: { manage: false, documentary: true } });
+        renderApp(PATH);
+
+        expect(await screen.findByRole('heading', { name: 'Informations de la compagnie' }, LAZY)).toBeInTheDocument();
+        expect(screen.queryByRole('region', { name: "Fiche d'identité de l'organisation" })).not.toBeInTheDocument();
+        expect(fetchOwnIdentity).not.toHaveBeenCalled();
     }, 15000);
 });
 

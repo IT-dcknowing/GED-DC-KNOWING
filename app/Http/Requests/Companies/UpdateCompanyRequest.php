@@ -17,7 +17,7 @@ class UpdateCompanyRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
-        foreach (['name', 'rccm', 'dfe', 'address', 'phone', 'email'] as $field) {
+        foreach (CompanyFields::TEXT as $field) {
             if (is_string($this->input($field))) {
                 $value = trim($this->input($field));
                 $this->merge([$field => $value === '' ? null : $value]);
