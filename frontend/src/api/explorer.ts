@@ -127,7 +127,41 @@ export async function listDocuments(params: { folder_id?: number; space?: Space;
     return data.data;
 }
 
+/**
+ * Fichiers par envoi : le serveur en accepte 20 au plus par requête (règle du dépôt et limite
+ * max_file_uploads de PHP). Au-delà, le dépôt part automatiquement en plusieurs lots (02/12/2026).
+ */
+export const DEPOSIT_BATCH_SIZE = 20;
+
+/** Dépôt interrompu après au moins un lot réussi : `deposited` fichiers sont déjà enregistrés. */
+export class PartialDepositError extends Error {
+    constructor(
+        public readonly deposited: number,
+        public readonly reason: unknown,
+    ) {
+        super('Dépôt interrompu');
+    }
+}
+
 export async function depositDocuments(payload: DepositPayload): Promise<{ documents: ExplorerDocument[]; folderId: number }> {
+    const documents: ExplorerDocument[] = [];
+    let folderId = 0;
+
+    for (let start = 0; start < payload.files.length; start += DEPOSIT_BATCH_SIZE) {
+        try {
+            const batch = await depositBatch({ ...payload, files: payload.files.slice(start, start + DEPOSIT_BATCH_SIZE) });
+            documents.push(...batch.documents);
+            folderId = batch.folderId;
+        } catch (error) {
+            if (start === 0) throw error;
+            throw new PartialDepositError(start, error);
+        }
+    }
+
+    return { documents, folderId };
+}
+
+async function depositBatch(payload: DepositPayload): Promise<{ documents: ExplorerDocument[]; folderId: number }> {
     const form = new FormData();
     form.append('space', payload.space);
     if (payload.client_id) form.append('client_id', String(payload.client_id));

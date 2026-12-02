@@ -2,7 +2,7 @@ import { Upload, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 
 import { apiErrorMessage } from '@/api/client';
-import { folderLabel, formatSize, type DocumentTypeOption, type ExplorerClient, type Space } from '@/api/explorer';
+import { DEPOSIT_BATCH_SIZE, PartialDepositError, folderLabel, formatSize, type DocumentTypeOption, type ExplorerClient, type Space } from '@/api/explorer';
 import { FormAlert } from '@/components/form/FormAlert';
 import { Select } from '@/components/form/SelectField';
 import { Button } from '@/components/ui/Button';
@@ -180,6 +180,15 @@ export function DepositDialog({
                 onSuccess: ({ documents, folderId }) =>
                     onDone({ space, clientId: space === 'client' ? clientId : null, folderId, count: documents.length, firstId: documents.length === 1 ? documents[0]!.id : null }),
                 onError: (e) => {
+                    // Lots de 20 fichiers : ceux déjà enregistrés quittent la liste, pour ne pas être redéposés.
+                    if (e instanceof PartialDepositError) {
+                        const fields = serverFieldErrors(e.reason);
+                        setFiles((list) => list.slice(e.deposited));
+                        setError(
+                            `${e.deposited} fichier(s) déposé(s). Le lot suivant a été refusé : ${fields ? Object.values(fields)[0]! : apiErrorMessage(e.reason)} Les fichiers restants sont toujours dans la liste.`,
+                        );
+                        return;
+                    }
                     const fields = serverFieldErrors(e);
                     setError(fields ? Object.values(fields)[0]! : apiErrorMessage(e));
                 },
@@ -250,6 +259,11 @@ export function DepositDialog({
                         </button>
                         <input ref={fileInput} type="file" multiple hidden onChange={(event) => { addFiles(event.target.files); event.target.value = ''; }} />
                     </div>
+                    {files.length > DEPOSIT_BATCH_SIZE && (
+                        <p className="mt-1.5 text-[11.5px] text-ink-3">
+                            {files.length} fichiers : ils seront envoyés en {Math.ceil(files.length / DEPOSIT_BATCH_SIZE)} lots de {DEPOSIT_BATCH_SIZE} au plus.
+                        </p>
+                    )}
                 </div>
 
                 {cabinetAvailable && !enterprise && (

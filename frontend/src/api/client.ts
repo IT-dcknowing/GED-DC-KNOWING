@@ -86,5 +86,10 @@ export function apiErrorMessage(error: unknown): string {
         return 'Le serveur a rencontré une erreur. Réessayez dans quelques instants.';
     }
 
-    return data?.message ?? 'Une erreur inattendue est survenue.';
+    // Réponse sans message lisible (page d'erreur du serveur web, avertissement PHP avant le JSON, etc.).
+    if (typeof data !== 'object' || data === null || !data.message) {
+        return `Le serveur a renvoyé une réponse inattendue (code ${status}). Réessayez ; si l’erreur persiste, prévenez l’administrateur.`;
+    }
+
+    return data.message;
 }
