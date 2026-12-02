@@ -7,6 +7,7 @@ use App\Enums\RoleName;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Rules\StrongPassword;
+use App\Services\Security\CompanyRoleService;
 use App\Services\Security\LoginLockoutService;
 use App\Services\Security\PasswordService;
 use App\Services\Security\RoleService;
@@ -24,7 +25,10 @@ use Spatie\Permission\Models\Role;
  */
 class RoleController extends Controller
 {
-    public function __construct(private readonly RoleService $roles) {}
+    public function __construct(
+        private readonly RoleService $roles,
+        private readonly CompanyRoleService $companyRoles,
+    ) {}
 
     /**
      * Groupes visibles par le compte, avec leurs permissions classées par module et leur nombre de membres.
@@ -52,13 +56,18 @@ class RoleController extends Controller
             ->groupBy('role_id')
             ->pluck('total', 'role_id');
 
+        // Droits propres à l'organisation du compte (02/12/2026) : ceux adaptés par son Administrateur.
+        $companyId = $actor->isPlatformAccount() ? null : (int) $actor->company_id;
+
         return response()->json([
-            'data' => $records->map(fn (Role $role) => $this->present($role, (int) ($counts[$role->id] ?? 0)))->all(),
+            'data' => $records->map(fn (Role $role) => $this->present($role, (int) ($counts[$role->id] ?? 0), $companyId))->all(),
             'meta' => [
                 'permissions' => array_map(fn (PermissionName $p) => $this->permission($p), PermissionName::cases()),
                 'modules' => PermissionName::modules(),
                 'scopes' => collect(RoleService::SCOPES)->map(fn ($label, $key) => ['key' => $key, 'label' => $label])->values(),
                 'can_manage' => $actor->can(PermissionName::RolesManage->value),
+                // L'Administrateur d'une organisation adapte les droits des groupes pour elle seule.
+                'can_customize' => $companyId !== null && $actor->can(PermissionName::HabilitationsManage->value),
             ],
         ]);
     }
@@ -106,6 +115,44 @@ class RoleController extends Controller
         $this->roles->delete($role, $request->user(), $data['replacement'] ?? null);
 
         return response()->json(['message' => 'Groupe supprimé.']);
+    }
+
+    /**
+     * Droits du groupe adaptés pour l'organisation du compte (habilitations.manage, 02/12/2026).
+     */
+    public function customize(Request $request, Role $role): JsonResponse
+    {
+        $actor = $request->user();
+        abort_if($actor->company === null || RoleName::tryFrom($role->name)?->isPlatformRole(), 404);
+        $data = $request->validate(['permissions' => ['present', 'array'], 'permissions.*' => ['string']]);
+
+        $this->companyRoles->customize($actor->company, $role, $data['permissions'], $actor);
+
+        return response()->json([
+            'data' => $this->present($role, $this->membersInCompany($role, (int) $actor->company_id), (int) $actor->company_id),
+            'message' => 'Droits du groupe enregistrés pour votre organisation.',
+        ]);
+    }
+
+    /**
+     * Le groupe reprend, dans l'organisation du compte, les droits du catalogue commun.
+     */
+    public function resetCustomization(Request $request, Role $role): JsonResponse
+    {
+        $actor = $request->user();
+        abort_if($actor->company === null || RoleName::tryFrom($role->name)?->isPlatformRole(), 404);
+
+        $this->companyRoles->reset($actor->company, $role, $actor);
+
+        return response()->json([
+            'data' => $this->present($role, $this->membersInCompany($role, (int) $actor->company_id), (int) $actor->company_id),
+            'message' => 'Droits par défaut rétablis pour votre organisation.',
+        ]);
+    }
+
+    private function membersInCompany(Role $role, int $companyId): int
+    {
+        return User::role($role->name)->where('company_id', $companyId)->count();
     }
 
     /**
@@ -166,9 +213,11 @@ class RoleController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function present(Role $role, int $usersCount): array
+    private function present(Role $role, int $usersCount, ?int $companyId = null): array
     {
         $system = RoleName::tryFrom($role->name);
+        $override = $companyId !== null ? $this->companyRoles->override($companyId, $role) : null;
+        $names = $override !== null ? collect($override) : $role->permissions->pluck('name');
 
         return [
             'id' => $role->id,
@@ -179,7 +228,9 @@ class RoleController extends Controller
             'scope' => $role->scope ?? $system?->scope() ?? 'nominatif',
             'locked' => (bool) $system?->hasLockedPermissions(),
             'users_count' => $usersCount,
-            'permissions' => $role->permissions->pluck('name')->sort()->values()
+            // Droits adaptés par l'organisation du compte (02/12/2026) ; faux : ceux du catalogue commun.
+            'customized' => $override !== null,
+            'permissions' => $names->sort()->values()
                 ->map(fn (string $name) => ($p = PermissionName::tryFrom($name)) ? $this->permission($p) : ['key' => $name, 'label' => $name, 'module' => 'Autres', 'platform_only' => false])
                 ->all(),
         ];

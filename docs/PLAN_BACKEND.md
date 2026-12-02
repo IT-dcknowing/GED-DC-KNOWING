@@ -594,6 +594,13 @@ Développé le 27/11/2026. Décisions Q-10, MAN-05 et E1 à E4 : voir `docs/DECI
 - **Journal :** création journalisée avec l'origine du mot de passe (`generated` ou `defined`) et l'obligation de changement, jamais sa valeur.
 - **Tests :** `CompanyAdministratorCredentialsTest` (3 tests) ; interface : mot de passe défini, politique vérifiée avant l'envoi, case de changement.
 
+### Codes, groupes et droits par organisation (02/12/2026, À valider)
+
+- **Codes générés :** `App\Support\CodeGenerator` (trois premières lettres du nom et un numéro : TRA-01, ABS-01) pour les compagnies, départements ou services, types documentaires et groupes ; les formulaires n'ont plus de champ Code ; un code fourni reste accepté par l'API.
+- **Suppression d'un groupe avec membres :** `DELETE /api/v1/admin/roles/{role}` avec `replacement` ; membres déplacés, puis groupe supprimé ; groupes système non supprimables.
+- **Droits propres à chaque organisation :** table `company_role_permissions` (migration `2026_12_02_160000`), service `CompanyRoleService` ; `User::hasPermissionViaRole` et `getPermissionsViaRoles` lisent les droits adaptés de l'organisation du compte, sinon ceux du catalogue ; `PUT` et `DELETE /api/v1/admin/roles/{role}/organisation` (habilitations.manage) ; catalogue des groupes avec `customized` et `can_customize`.
+- **Tests :** `GeneratedCodesTest` (4), `OrganizationRolePermissionsTest` (4), suppression avec réaffectation dans `RoleManagementTest` ; interface : codes annoncés, réaffectation, droits adaptés et retour aux droits par défaut.
+
 ### Lot 6.4 : Alertes d'échéances CGA (optionnel, Bloqué)
 
 - Échéances du 31/01, du 30/04 et du 30/06 (ARB-09).

@@ -37,6 +37,8 @@ enum AuditEvent: string
     case RoleCreated = 'admin.role.created';
     case RoleUpdated = 'admin.role.updated';
     case RoleDeleted = 'admin.role.deleted';
+    case RoleCompanyPermissionsUpdated = 'admin.role.company_permissions_updated';
+    case RoleCompanyPermissionsReset = 'admin.role.company_permissions_reset';
     case UserPermissionsUpdated = 'admin.user.permissions_updated';
     case CompanyLogoUpdated = 'admin.company.logo_updated';
     case CompanyLogoRemoved = 'admin.company.logo_removed';
@@ -116,6 +118,8 @@ enum AuditEvent: string
             self::RoleCreated => 'Création de groupe',
             self::RoleUpdated => 'Modification de groupe',
             self::RoleDeleted => 'Suppression de groupe',
+            self::RoleCompanyPermissionsUpdated => 'Droits d\'un groupe adaptés pour l\'organisation',
+            self::RoleCompanyPermissionsReset => 'Droits d\'un groupe rétablis par défaut pour l\'organisation',
             self::UserPermissionsUpdated => 'Modification des habilitations supplémentaires',
             self::CompanyLogoUpdated => 'Logo de la compagnie importé ou remplacé',
             self::CompanyLogoRemoved => 'Logo de la compagnie retiré',

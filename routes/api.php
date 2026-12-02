@@ -221,6 +221,12 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 ->middleware('permission:habilitations.manage')
                 ->name('users.permissions');
 
+            // Droits des groupes propres à l'organisation du compte (02/12/2026).
+            Route::middleware('permission:habilitations.manage')->group(function () {
+                Route::put('/roles/{role}/organisation', [RoleController::class, 'customize'])->name('roles.organisation.update');
+                Route::delete('/roles/{role}/organisation', [RoleController::class, 'resetCustomization'])->name('roles.organisation.reset');
+            });
+
             Route::middleware('permission:access-grants.manage')->group(function () {
                 Route::get('/access-grants', [AccessGrantController::class, 'index'])->name('access-grants.index');
                 Route::get('/access-grants/targets', [AccessGrantController::class, 'targets'])->name('access-grants.targets');

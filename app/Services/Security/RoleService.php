@@ -170,7 +170,8 @@ class RoleService
         }
 
         $before = $user->getDirectPermissions()->pluck('name')->sort()->values()->all();
-        $fromRole = $user->roleRecord()?->permissions->pluck('name')->all() ?? [];
+        // Droits du groupe dans l'organisation du compte (adaptés par son Administrateur, 02/12/2026).
+        $fromRole = $user->getPermissionsViaRoles()->pluck('name')->all();
         // Seules les permissions que le groupe ne donne pas déjà sont enregistrées.
         $extra = array_values(array_diff($this->companyPermissions($permissions), $fromRole));
 

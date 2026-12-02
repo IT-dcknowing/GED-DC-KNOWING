@@ -65,7 +65,7 @@ class NotificationService
     public function archiveProposed(Exercise $exercise, User $actor): void
     {
         $this->safely(function () use ($exercise, $actor) {
-            $recipients = $this->companyUsers((int) $exercise->company_id)->permission(PermissionName::ArchivesConfirm->value)->get()
+            $recipients = $this->companyUsers((int) $exercise->company_id)->get()->filter(fn (User $u) => $u->checkPermissionTo(PermissionName::ArchivesConfirm->value))
                 ->filter(fn (User $u) => Exercise::query()->visibleTo($u)->whereKey($exercise->id)->exists());
 
             $this->send($recipients, $actor, 'notify.archive', 'archive.proposed', 'archive',
@@ -106,7 +106,7 @@ class NotificationService
     public function storageAlert(int $companyId, User $actor, int $percent, string $used, string $quota): void
     {
         $this->safely(function () use ($companyId, $percent, $used, $quota) {
-            $recipients = $this->companyUsers($companyId)->permission(PermissionName::SettingsDocumentary->value)->get();
+            $recipients = $this->companyUsers($companyId)->get()->filter(fn (User $u) => $u->checkPermissionTo(PermissionName::SettingsDocumentary->value));
 
             foreach ($recipients as $user) {
                 UserNotification::create([
@@ -129,7 +129,7 @@ class NotificationService
     public function virusDetected(Document $document, string $signature): void
     {
         $this->safely(function () use ($document, $signature) {
-            $recipients = $this->companyUsers((int) $document->company_id)->permission(PermissionName::SettingsDocumentary->value)->get();
+            $recipients = $this->companyUsers((int) $document->company_id)->get()->filter(fn (User $u) => $u->checkPermissionTo(PermissionName::SettingsDocumentary->value));
 
             foreach ($recipients as $user) {
                 UserNotification::create([

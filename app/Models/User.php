@@ -6,6 +6,7 @@ use App\Enums\PermissionName;
 use App\Enums\RoleName;
 use App\Models\Scopes\CompanyScope;
 use App\Notifications\ResetPasswordNotification;
+use App\Services\Security\CompanyRoleService;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -14,6 +15,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Collection;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\Traits\HasRoles;
 
@@ -22,7 +25,12 @@ use Spatie\Permission\Traits\HasRoles;
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, HasRoles, Notifiable;
+    use HasFactory, Notifiable;
+
+    use HasRoles {
+        hasPermissionViaRole as protected catalogueHasPermissionViaRole;
+        getPermissionsViaRoles as protected catalogueGetPermissionsViaRoles;
+    }
 
     /**
      * Get the attributes that should be cast.
@@ -91,6 +99,39 @@ class User extends Authenticatable
     public function roleRecord(): ?Role
     {
         return $this->roles->first();
+    }
+
+    /**
+     * Droits du groupe dans l'organisation du compte (02/12/2026) : ceux adaptés par son
+     * Administrateur s'il y en a, sinon ceux du catalogue commun.
+     *
+     * @return list<string>|null null : le groupe garde les droits du catalogue
+     */
+    public function organizationRolePermissions(): ?array
+    {
+        $role = $this->company_id ? $this->roleRecord() : null;
+
+        return $role ? app(CompanyRoleService::class)->override((int) $this->company_id, $role) : null;
+    }
+
+    protected function hasPermissionViaRole(Permission $permission): bool
+    {
+        $override = $this->organizationRolePermissions();
+
+        return $override === null
+            ? $this->catalogueHasPermissionViaRole($permission)
+            : in_array($permission->name, $override, true);
+    }
+
+    public function getPermissionsViaRoles(): Collection
+    {
+        $override = $this->organizationRolePermissions();
+
+        if ($override === null) {
+            return $this->catalogueGetPermissionsViaRoles();
+        }
+
+        return Permission::query()->where('guard_name', 'web')->whereIn('name', $override)->get()->sort()->values();
     }
 
     /** Code du rôle (ex. « collaborateur »), y compris pour un rôle créé depuis l'interface. */

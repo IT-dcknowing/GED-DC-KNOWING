@@ -10,7 +10,9 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
 import {
     useCreateRole,
+    useCustomizeRole,
     useDeleteRole,
+    useResetRoleCustomization,
     useRoleMembers,
     useRoles,
     useUpdateRole,
@@ -55,6 +57,8 @@ export function GroupsPanel() {
     const createRole = useCreateRole();
     const updateRole = useUpdateRole();
     const deleteRole = useDeleteRole();
+    const customizeRole = useCustomizeRole();
+    const resetCustomization = useResetRoleCustomization();
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [replacement, setReplacement] = useState("");
     const [replacementError, setReplacementError] = useState(false);
@@ -62,6 +66,8 @@ export function GroupsPanel() {
 
     const roles = catalog.data?.roles ?? [];
     const canManage = catalog.data?.canManage ?? false;
+    // Administrateur d'une organisation (02/12/2026) : il adapte les droits des groupes pour elle seule.
+    const canCustomize = !canManage && (catalog.data?.canCustomize ?? false);
     const [selected, setSelected] = useState<string | null>(null);
     const [draft, setDraft] = useState<Draft>(toDraft(null));
     const [errors, setErrors] = useState<Record<string, string>>({});
@@ -78,11 +84,13 @@ export function GroupsPanel() {
         if (selected === null && roles.length > 0) setSelected(roles[0]!.key);
     }, [roles, selected]);
 
+    // Fiche rechargée quand le groupe ou ses droits changent (y compris un retour aux droits par défaut).
+    const rightsSignature = current?.permissions.map((p) => p.key).join(",");
     useEffect(() => {
         setDraft(toDraft(current));
         setErrors({});
         setServerError(null);
-    }, [selected, current?.id, current?.permissions.length]);
+    }, [selected, current?.id, rightsSignature, current?.customized]);
 
     const members = useRoleMembers(current?.id ?? null);
 
@@ -106,7 +114,7 @@ export function GroupsPanel() {
     }, [catalog.data, current?.key]);
 
     const locked = current?.locked ?? false;
-    const editable = canManage && !locked;
+    const editable = (canManage || canCustomize) && !locked;
     const dirty = JSON.stringify(draft) !== JSON.stringify(toDraft(current));
     const memberCount = members.data?.length ?? current?.users_count ?? 0;
     const deletable = canManage && current !== null && !current.is_system;
@@ -173,7 +181,20 @@ export function GroupsPanel() {
             else setServerError(apiErrorMessage(error));
         };
 
-        if (creating) {
+        if (canCustomize && current?.id) {
+            customizeRole.mutate(
+                { id: current.id, permissions: draft.permissions },
+                {
+                    onSuccess: () =>
+                        toast({
+                            tone: "success",
+                            title: "Droits enregistrés pour votre organisation",
+                            message: current.label,
+                        }),
+                    onError,
+                },
+            );
+        } else if (creating) {
             createRole.mutate(
                 {
                     // 02/12/2026 : le code est généré par le serveur à partir de la description (ex. ASS-01).
@@ -312,6 +333,9 @@ export function GroupsPanel() {
                     {current?.is_system && (
                         <Badge tone="gold">Rôle système</Badge>
                     )}
+                    {current?.customized && (
+                        <Badge tone="green">Adapté à votre organisation</Badge>
+                    )}
                     {locked && (
                         <Badge
                             tone="ebene"
@@ -325,7 +349,15 @@ export function GroupsPanel() {
                 </div>
 
                 <div className="space-y-4 p-4">
-                    {!canManage && (
+                    {canCustomize && (
+                        <FormAlert tone="info">
+                            Cochez ou décochez les droits de ce groupe : ils
+                            s’appliquent à votre organisation uniquement. La
+                            description et la portée restent communes à toutes
+                            les organisations.
+                        </FormAlert>
+                    )}
+                    {!canManage && !canCustomize && (
                         <FormAlert tone="info">
                             Le catalogue des groupes est géré par le Super
                             Administrateur de la plateforme. Vous le consultez
@@ -536,7 +568,7 @@ export function GroupsPanel() {
                         </div>
                     )}
 
-                    {canManage && feedback.length > 0 && (
+                    {(canManage || canCustomize) && feedback.length > 0 && (
                         <div ref={feedbackRef}>
                             <FormAlert tone="error">
                                 {feedback.length === 1 ? (
@@ -549,6 +581,71 @@ export function GroupsPanel() {
                                     </ul>
                                 )}
                             </FormAlert>
+                        </div>
+                    )}
+
+                    {canCustomize && current && (
+                        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-soft pt-3.5">
+                            {locked ? (
+                                <span className="mr-auto flex items-center gap-1.5 text-[12px] text-ink-3">
+                                    <ShieldCheck
+                                        aria-hidden="true"
+                                        className="size-3.5"
+                                    />{" "}
+                                    Les droits de ce groupe sont verrouillés.
+                                </span>
+                            ) : (
+                                <>
+                                    {current.customized && (
+                                        <Button
+                                            variant="secondary"
+                                            className="mr-auto"
+                                            loading={resetCustomization.isPending}
+                                            onClick={() =>
+                                                current.id &&
+                                                resetCustomization.mutate(
+                                                    current.id,
+                                                    {
+                                                        onSuccess: () =>
+                                                            toast({
+                                                                tone: "success",
+                                                                title: "Droits par défaut rétablis",
+                                                                message:
+                                                                    current.label,
+                                                            }),
+                                                        onError: (error) =>
+                                                            setServerError(
+                                                                apiErrorMessage(
+                                                                    error,
+                                                                ),
+                                                            ),
+                                                    },
+                                                )
+                                            }
+                                        >
+                                            Revenir aux droits par défaut
+                                        </Button>
+                                    )}
+                                    {!dirty && (
+                                        <span className="text-[12px] text-ink-3">
+                                            Aucune modification en cours.
+                                        </span>
+                                    )}
+                                    <Button
+                                        onClick={save}
+                                        disabled={!dirty}
+                                        loading={customizeRole.isPending}
+                                        icon={
+                                            <Save
+                                                aria-hidden="true"
+                                                className="size-4"
+                                            />
+                                        }
+                                    >
+                                        Enregistrer pour mon organisation
+                                    </Button>
+                                </>
+                            )}
                         </div>
                     )}
 
