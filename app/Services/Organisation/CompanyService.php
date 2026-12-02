@@ -135,10 +135,11 @@ class CompanyService
     }
 
     /**
-     * Crée un Administrateur de compagnie, avec un mot de passe temporaire affiché une seule fois.
+     * Crée un Administrateur de compagnie : mot de passe généré (affiché une seule fois) ou défini par
+     * le Super Administrateur, changement à la première connexion exigé ou non.
      *
-     * @param  array{name: string, email: string}  $data
-     * @return array{0: User, 1: string}
+     * @param  array{name: string, email: string, password?: string|null, must_change_password?: bool}  $data
+     * @return array{0: User, 1: string|null}
      */
     public function createAdministrator(Company $company, array $data, User $actor): array
     {
@@ -148,6 +149,8 @@ class CompanyService
             'role' => RoleName::CompanyAdmin->value,
             'company_id' => $company->id,
             'department_id' => null,
+            'password' => $data['password'] ?? null,
+            'must_change_password' => (bool) ($data['must_change_password'] ?? true),
         ], $actor);
     }
 }

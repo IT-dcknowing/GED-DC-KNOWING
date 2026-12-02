@@ -170,12 +170,24 @@ export async function setCompanyActive(id: number, active: boolean): Promise<Com
     return data.data;
 }
 
-/** Le mot de passe temporaire n'est renvoyé qu'une seule fois, ici. */
+/**
+ * Identifiants initiaux (02/12/2026) : sans mot de passe, il est généré et renvoyé une seule fois ;
+ * défini par le Super Administrateur, rien n'est renvoyé.
+ */
+export type CompanyAdministratorPayload = {
+    name: string;
+    email: string;
+    password?: string;
+    password_confirmation?: string;
+    must_change_password?: boolean;
+};
+
+/** Le mot de passe généré n'est renvoyé qu'une seule fois, ici ; null s'il a été défini. */
 export async function createCompanyAdministrator(
     companyId: number,
-    payload: { name: string; email: string },
-): Promise<{ user: AdminUser; temporaryPassword: string }> {
-    const { data } = await api.post<{ data: AdminUser; temporary_password: string }>(`/companies/${companyId}/administrators`, payload);
+    payload: CompanyAdministratorPayload,
+): Promise<{ user: AdminUser; temporaryPassword: string | null }> {
+    const { data } = await api.post<{ data: AdminUser; temporary_password: string | null }>(`/companies/${companyId}/administrators`, payload);
 
     return { user: data.data, temporaryPassword: data.temporary_password };
 }

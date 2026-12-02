@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Companies;
 
+use App\Rules\StrongPassword;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -30,6 +31,9 @@ class StoreCompanyAdministratorRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'min:2', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')],
+            // Identifiants initiaux (02/12/2026) : vide, un mot de passe est généré et affiché une seule fois.
+            'password' => ['nullable', 'string', 'confirmed', new StrongPassword],
+            'must_change_password' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -43,6 +47,7 @@ class StoreCompanyAdministratorRequest extends FormRequest
             'email.required' => 'Saisissez l\'adresse e-mail de l\'administrateur.',
             'email.email' => 'Cette adresse e-mail n\'est pas valide.',
             'email.unique' => 'Un compte existe déjà avec cette adresse e-mail.',
+            'password.confirmed' => 'Les deux mots de passe ne sont pas identiques.',
         ];
     }
 }

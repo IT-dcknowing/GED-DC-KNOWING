@@ -149,9 +149,47 @@ describe('module Compagnies', () => {
         await userEvent.type(within(adminDialog).getByLabelText('Adresse e-mail professionnelle *'), 'admin@nvc.test');
         await userEvent.click(within(adminDialog).getByRole('button', { name: 'Créer l’administrateur' }));
 
-        await waitFor(() => expect(createCompanyAdministrator).toHaveBeenCalledWith(2, { name: 'Admin NVC', email: 'admin@nvc.test' }));
+        await waitFor(() => expect(createCompanyAdministrator).toHaveBeenCalledWith(2, { name: 'Admin NVC', email: 'admin@nvc.test', must_change_password: false }));
         expect(await screen.findByText('TempPass2026x')).toBeInTheDocument();
+        expect(screen.getByText(/pourra le modifier à tout moment/)).toBeInTheDocument();
     }, 20000);
+
+    it('crée l’administrateur avec un mot de passe défini par le Super Administrateur', async () => {
+        vi.mocked(createCompanyAdministrator).mockResolvedValue({
+            user: {
+                id: 9, name: 'Admin DCK', email: 'admin@dck.test', role: { key: 'admin_compagnie', label: 'Administrateur de compagnie' },
+                department: null, company: { id: 1, code: 'DCK', name: 'DC-KNOWING' }, is_active: true, must_change_password: true,
+                locked_until: null, last_login_at: null, password_changed_at: null, created_at: null, created_by: null,
+            },
+            temporaryPassword: null,
+        });
+        renderApp(PATH);
+
+        const table = await screen.findByRole('table', {}, LAZY);
+        await userEvent.click(within(table).getAllByRole('button', { name: /Ajouter un administrateur/ })[0]!);
+        const dialog = await screen.findByRole('dialog', { name: 'Ajouter un administrateur' });
+        await userEvent.type(within(dialog).getByLabelText('Nom complet *'), 'Admin DCK');
+        await userEvent.type(within(dialog).getByLabelText('Adresse e-mail professionnelle *'), 'admin@dck.test');
+        await userEvent.click(within(dialog).getByRole('radio', { name: /Définir le mot de passe/ }));
+
+        // Politique de mot de passe vérifiée avant l'envoi.
+        await userEvent.type(within(dialog).getByLabelText('Mot de passe *'), 'court');
+        await userEvent.click(within(dialog).getByRole('button', { name: 'Créer l’administrateur' }));
+        expect(await within(dialog).findByText('Au moins 10 caractères, avec une majuscule, une minuscule et un chiffre.')).toBeInTheDocument();
+        expect(createCompanyAdministrator).not.toHaveBeenCalled();
+
+        await userEvent.clear(within(dialog).getByLabelText('Mot de passe *'));
+        await userEvent.type(within(dialog).getByLabelText('Mot de passe *'), 'AdminDck2026');
+        await userEvent.type(within(dialog).getByLabelText('Confirmation *'), 'AdminDck2026');
+        await userEvent.click(within(dialog).getByRole('checkbox', { name: /Exiger un changement/ }));
+        await userEvent.click(within(dialog).getByRole('button', { name: 'Créer l’administrateur' }));
+
+        await waitFor(() => expect(createCompanyAdministrator).toHaveBeenCalledWith(1, {
+            name: 'Admin DCK', email: 'admin@dck.test', password: 'AdminDck2026', password_confirmation: 'AdminDck2026', must_change_password: true,
+        }));
+        expect(await screen.findByText('Administrateur créé')).toBeInTheDocument();
+        expect(screen.queryByRole('dialog', { name: 'Compte créé' })).not.toBeInTheDocument();
+    }, 30000);
 
     it('refuse un code de compagnie invalide sans appeler le serveur', async () => {
         renderApp(PATH);

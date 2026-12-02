@@ -26,14 +26,20 @@ class UserAdministrationService
     /**
      * Crée un compte actif avec un mot de passe temporaire à changer à la première connexion.
      *
-     * @param  array{name: string, email: string, role: string, department_id?: int|null, company_id?: int|null}  $data
-     * @return array{0: User, 1: string} le compte et son mot de passe temporaire (à afficher une seule fois)
+     * Premier administrateur d'une organisation (02/12/2026) : le Super Administrateur peut définir
+     * lui-même le mot de passe (`password`, rien n'est alors renvoyé) et choisir d'exiger ou non son
+     * changement à la première connexion (`must_change_password`, exigé par défaut).
+     *
+     * @param  array{name: string, email: string, role: string, department_id?: int|null, company_id?: int|null, password?: string|null, must_change_password?: bool}  $data
+     * @return array{0: User, 1: string|null} le compte et son mot de passe généré (à afficher une seule fois), null s'il a été défini
      */
     public function create(array $data, User $actor): array
     {
-        $temporary = $this->passwords->generateTemporary();
+        $chosen = filled($data['password'] ?? null) ? (string) $data['password'] : null;
+        $temporary = $chosen === null ? $this->passwords->generateTemporary() : null;
+        $mustChange = (bool) ($data['must_change_password'] ?? true);
 
-        $user = DB::transaction(function () use ($data, $actor, $temporary) {
+        $user = DB::transaction(function () use ($data, $actor, $chosen, $temporary, $mustChange) {
             $user = new User([
                 'name' => $data['name'],
                 'email' => $data['email'],
@@ -47,8 +53,8 @@ class UserAdministrationService
                 : ($actor->isPlatformAccount() ? ($data['company_id'] ?? null) : $actor->company_id);
             $user->forceFill([
                 'created_by' => $actor->id,
-                'password' => $temporary,
-                'must_change_password' => true,
+                'password' => $chosen ?? $temporary,
+                'must_change_password' => $mustChange,
                 'password_changed_at' => now(),
             ])->save();
             $user->syncRoles([$data['role']]);
@@ -57,7 +63,12 @@ class UserAdministrationService
             return $user;
         });
 
-        $this->audit->log(AuditEvent::UserCreated, true, $user, details: ['role' => $data['role']], actor: $actor);
+        // Jamais le mot de passe : seulement son origine et l'obligation de le changer.
+        $this->audit->log(AuditEvent::UserCreated, true, $user, details: [
+            'role' => $data['role'],
+            'password' => $chosen === null ? 'generated' : 'defined',
+            'must_change_password' => $mustChange,
+        ], actor: $actor);
 
         return [$user->fresh(['department']), $temporary];
     }

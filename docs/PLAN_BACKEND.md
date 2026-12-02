@@ -576,7 +576,7 @@ Développé le 27/11/2026. Décisions Q-10, MAN-05 et E1 à E4 : voir `docs/DECI
 - **Identité :** plus d'organisation codée en dur (e-mails au nom de l'organisation du compte, `GED_PLATFORM_NAME` et `VITE_PLATFORM_NAME` sinon) ; DC-KNOWING n'est plus créée par les migrations sur une installation neuve ; les seeders de test la créent au besoin.
 - **Super Administrateur :** commande `ged:admin-password` pour définir sur le serveur le mot de passe du Super Administrateur existant.
 - **Tests :** `EnterpriseOrganizationTest` (8 tests : paramétrage, modules refusés, nommage, type figé, visibilité et validation par service, tableau de bord, isolation), `PlatformAdminPasswordCommandTest` (3), seeders sur installation neuve ; interface : formulaire de type, menu et tableau de bord d'une entreprise, accès direct refusé, Explorateur à un seul espace.
-- **Reste à faire :** identifiants du premier administrateur saisis à la création de l'organisation.
+- **Premier administrateur :** voir « Identifiants du premier administrateur » ci-dessous.
 
 ### Fiche d'identité de l'organisation (02/12/2026, À valider)
 
@@ -585,6 +585,14 @@ Développé le 27/11/2026. Décisions Q-10, MAN-05 et E1 à E4 : voir `docs/DECI
 - **Cachet :** image PNG, JPG ou WebP de 2 Mo au plus, sur le disque privé (`stamps/{compagnie}`), servie uniquement à l'Administrateur de l'organisation (`/api/v1/company/stamp`) et au Super Administrateur (`/api/v1/companies/{id}/stamp`) ; import et retrait journalisés. Conservé pour les futurs documents générés.
 - **Utilisation :** sigle dans la barre latérale et le fil d'Ariane ; e-mail de réinitialisation au nom du sigle, avec raison sociale, immatriculation et coordonnées ; export du journal nommé avec le code de l'organisation, raison sociale et date d'export en tête du fichier.
 - **Tests :** `CompanyIdentityTest` (5 tests : création, mise à jour par l'Administrateur, accès réservé, cachet, e-mail), export du journal ; interface : fiche dans Paramètres, champs à la création d'une organisation.
+
+### Identifiants du premier administrateur (02/12/2026, À valider)
+
+- **Parcours :** la fenêtre « Ajouter un administrateur » s'ouvre dès l'organisation créée (et reste accessible depuis la liste des compagnies).
+- **Mot de passe initial :** généré (renvoyé une seule fois par `POST /api/v1/companies/{id}/administrators`, champ `temporary_password`) ou défini par le Super Administrateur (`password`, `password_confirmation`, même politique que partout : 10 à 64 caractères, majuscule, minuscule, chiffre ; rien n'est renvoyé).
+- **Changement à la première connexion :** case « Exiger un changement » (`must_change_password`), décochée par défaut dans l'interface ; sans précision, l'API garde l'ancien comportement (changement exigé). Récupération par « Mot de passe oublié ».
+- **Journal :** création journalisée avec l'origine du mot de passe (`generated` ou `defined`) et l'obligation de changement, jamais sa valeur.
+- **Tests :** `CompanyAdministratorCredentialsTest` (3 tests) ; interface : mot de passe défini, politique vérifiée avant l'envoi, case de changement.
 
 ### Lot 6.4 : Alertes d'échéances CGA (optionnel, Bloqué)
 
