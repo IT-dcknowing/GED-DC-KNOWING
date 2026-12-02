@@ -3,11 +3,16 @@
 namespace Tests\Feature\Auth;
 
 use App\Enums\RoleName;
+use App\Models\Company;
+use App\Models\DocumentType;
+use App\Models\Folder;
 use App\Models\User;
 use App\Services\Security\LoginLockoutService;
 use Database\Seeders\PostmanTestAccountsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -70,5 +75,23 @@ class PostmanTestAccountsSeederTest extends TestCase
         }
 
         $this->assertSame(0, User::count());
+    }
+
+    public function test_it_creates_the_test_organisation_on_a_fresh_install(): void
+    {
+        // Installation neuve (02/12/2026) : les migrations ne créent plus aucune organisation.
+        Schema::withoutForeignKeyConstraints(function () {
+            foreach (['document_types', 'document_categories', 'folders', 'compagnies'] as $table) {
+                DB::table($table)->delete();
+            }
+        });
+
+        $this->seed(PostmanTestAccountsSeeder::class);
+
+        $company = Company::query()->where('code', 'DCK')->firstOrFail();
+        $this->assertSame('cabinet', $company->organizationType()->value);
+        $this->assertTrue(Folder::withoutGlobalScopes()->where('company_id', $company->id)->whereNull('parent_id')->exists());
+        $this->assertTrue(DocumentType::withoutGlobalScopes()->where('company_id', $company->id)->exists());
+        $this->assertTrue(User::query()->where('company_id', $company->id)->exists());
     }
 }

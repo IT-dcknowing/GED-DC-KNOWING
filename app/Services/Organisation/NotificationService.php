@@ -8,6 +8,7 @@ use App\Models\Document;
 use App\Models\Exercise;
 use App\Models\User;
 use App\Models\UserNotification;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Throwable;
 
@@ -30,11 +31,15 @@ class NotificationService
     public function documentSubmitted(Document $document, User $actor): void
     {
         $this->safely(function () use ($document, $actor) {
-            $recipients = $document->space === 'cabinet'
+            $serviceId = $document->space === 'cabinet' ? $document->folder?->department_id : null;
+            $recipients = $serviceId !== null
+                // Entreprise (02/12/2026) : le responsable du service du dossier.
+                ? $this->companyUsers((int) $document->company_id)->role(RoleName::DepartmentManager->value)->where('department_id', $serviceId)->get()
+                : ($document->space === 'cabinet'
                 ? $this->companyUsers((int) $document->company_id)->role(RoleName::Director->value)->get()
                 : $this->companyUsers((int) $document->company_id)->role(RoleName::DepartmentManager->value)
                     ->whereIn('department_id', $document->client?->departments()->pluck('departments.id') ?? collect())
-                    ->get();
+                    ->get());
 
             $this->send($recipients, $actor, 'notify.deposit', 'document.submitted', 'stamp',
                 'Document à valider : « '.$document->label.' » ('.($document->client?->name ?? 'Espace Cabinet').'), déposé par '.$actor->name.'.',
@@ -156,7 +161,7 @@ class NotificationService
     }
 
     /**
-     * @return \Illuminate\Database\Eloquent\Builder<User>
+     * @return Builder<User>
      */
     private function companyUsers(int $companyId)
     {

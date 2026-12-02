@@ -1,7 +1,9 @@
 <?php
 
 use App\Http\Middleware\EnsureAccountIsActive;
+use App\Http\Middleware\EnsureOrganizationModule;
 use App\Http\Middleware\EnsurePasswordIsChanged;
+use App\Http\Middleware\SingleTransactionWrites;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -26,11 +28,12 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->statefulApi();
 
         // Une seule transaction (une seule synchronisation disque) par requête d'écriture.
-        $middleware->appendToGroup('api', \App\Http\Middleware\SingleTransactionWrites::class);
+        $middleware->appendToGroup('api', SingleTransactionWrites::class);
 
         $middleware->alias([
             'account.active' => EnsureAccountIsActive::class,
             'password.changed' => EnsurePasswordIsChanged::class,
+            'organization.modules' => EnsureOrganizationModule::class,
             'permission' => PermissionMiddleware::class,
         ]);
     })

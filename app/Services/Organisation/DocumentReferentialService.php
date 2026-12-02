@@ -2,6 +2,8 @@
 
 namespace App\Services\Organisation;
 
+use App\Enums\OrganizationType;
+use App\Models\Company;
 use App\Models\DocumentCategory;
 use App\Models\DocumentType;
 use App\Models\Scopes\CompanyScope;
@@ -81,13 +83,71 @@ class DocumentReferentialService
     ];
 
     /**
-     * Crée la liste pour une compagnie (sans toucher aux catégories et types déjà présents).
+     * Référentiel d'une organisation de type « entreprise » (02/12/2026) : documents internes rangés
+     * dans les rubriques de l'Espace Entreprise (« cab/… »). Même structure que REFERENTIAL.
+     *
+     * @var array<string, array{0: string, 1: string, 2: list<array{0: string, 1: string, 2: string, 3: bool, 4: bool}>}>
+     */
+    public const ENTREPRISE = [
+        'ADMIN' => ['Administratif', 'cabinet', [
+            ['COURRIER', 'Courrier entrant ou sortant', 'cab/adm', false, false],
+            ['ATTEST', 'Attestation, certificat, agrément', 'cab/adm', false, false],
+            ['ASSUR', 'Police ou attestation d\'assurance', 'cab/adm', false, false],
+        ]],
+        'FINANCE' => ['Finances et comptabilité', 'cabinet', [
+            ['FACT-FRS', 'Facture fournisseur', 'cab/fin', true, false],
+            ['FACT-CLI', 'Facture client', 'cab/fin', false, false],
+            ['REL-BQ', 'Relevé bancaire', 'cab/fin', false, false],
+            ['NDF', 'Note de frais', 'cab/fin', true, false],
+            ['BUDGET', 'Budget, prévision, tableau de bord', 'cab/fin', false, false],
+            ['FISC', 'Déclaration fiscale', 'cab/fin', true, false],
+            ['ETATS', 'États financiers', 'cab/fin', true, false],
+        ]],
+        'JURIDIQUE' => ['Juridique', 'cabinet', [
+            ['STATUTS', 'Statuts, RCCM, PV d\'assemblée', 'cab/jur', false, false],
+            ['LITIGE', 'Contentieux, mise en demeure', 'cab/jur', false, false],
+            ['PV', 'PV de réunion, décision de direction', 'cab/dir', false, false],
+        ]],
+        'CONTRATS' => ['Contrats', 'cabinet', [
+            ['CONTRAT', 'Contrat', 'cab/ctr', true, false],
+            ['AVENANT', 'Avenant', 'cab/ctr', true, false],
+            ['CONV', 'Convention, accord-cadre', 'cab/ctr', true, false],
+        ]],
+        'COMMERCIAL' => ['Commercial', 'cabinet', [
+            ['DEVIS', 'Devis, offre commerciale', 'cab/com', false, false],
+            ['BC', 'Bon de commande', 'cab/com', true, false],
+            ['BL', 'Bon de livraison, réception', 'cab/com', false, false],
+            ['AO', 'Appel d\'offres, soumission', 'cab/com', false, false],
+        ]],
+        'RH' => ['Ressources humaines', 'cabinet', [
+            ['CTR-TRAV', 'Contrat de travail', 'cab/rh', true, false],
+            ['BULL', 'Bulletin de paie', 'cab/rh', false, false],
+            ['DOSS-SAL', 'Dossier du salarié', 'cab/rh', false, false],
+            ['DECL-SOC', 'Déclaration sociale (CNPS)', 'cab/rh', true, false],
+        ]],
+        'QUALITE' => ['Qualité et procédures', 'cabinet', [
+            ['PROC', 'Procédure, politique interne', 'cab/qua', true, false],
+            ['RAPPORT', 'Rapport, audit interne', 'cab/qua', false, false],
+        ]],
+        'MODELES' => ['Modèles', 'cabinet', [
+            ['MODELE', 'Modèle de document', 'cab/mod', false, false],
+        ]],
+        'AUTRE' => ['Autre', 'cabinet', [
+            ['DIVERS', 'Autre document', 'cab/adm', false, false],
+        ]],
+    ];
+
+    /**
+     * Crée la liste pour une compagnie (sans toucher aux catégories et types déjà présents), selon
+     * la nature de l'organisation (cabinet ou entreprise).
      */
     public function seedForCompany(int $companyId): void
     {
         $position = 0;
+        $type = Company::query()->whereKey($companyId)->first()?->organizationType();
+        $referential = $type === OrganizationType::Entreprise ? self::ENTREPRISE : self::REFERENTIAL;
 
-        foreach (self::REFERENTIAL as $code => [$name, $space, $types]) {
+        foreach ($referential as $code => [$name, $space, $types]) {
             $category = DocumentCategory::withoutGlobalScope(CompanyScope::class)->firstOrCreate(
                 ['company_id' => $companyId, 'code' => $code],
                 ['name' => $name],

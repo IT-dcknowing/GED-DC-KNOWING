@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Companies;
 
+use App\Enums\OrganizationType;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -32,6 +33,8 @@ class StoreCompanyRequest extends FormRequest
     {
         return [
             'code' => ['required', 'string', 'regex:/^[A-Z0-9]{2,10}$/', Rule::unique('compagnies', 'code')],
+            // Nature de l'organisation (02/12/2026) : obligatoire, non modifiable ensuite.
+            'type' => ['required', Rule::enum(OrganizationType::class)],
             ...CompanyFields::rules(null),
         ];
     }
@@ -43,8 +46,10 @@ class StoreCompanyRequest extends FormRequest
     {
         return [
             'code.required' => 'Saisissez le code de la compagnie.',
-            'code.regex' => 'Le code contient 2 à 10 lettres majuscules ou chiffres (ex. DCK).',
+            'code.regex' => 'Le code contient 2 à 10 lettres majuscules ou chiffres (ex. ACME).',
             'code.unique' => 'Une compagnie utilise déjà ce code.',
+            'type.required' => 'Précisez la nature de l\'organisation : cabinet ou entreprise.',
+            'type.enum' => 'La nature de l\'organisation est « cabinet » ou « entreprise ».',
             ...CompanyFields::messages(),
         ];
     }

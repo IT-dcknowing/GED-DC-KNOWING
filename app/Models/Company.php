@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Enums\OrganizationType;
+use App\Enums\RoleName;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -14,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * La table garde son nom d'origine `compagnies`. Une compagnie n'est jamais supprimée :
  * elle est désactivée, ce qui bloque la connexion de ses comptes.
  */
-#[Fillable(['name', 'slug', 'code', 'logo_path', 'coordinates', 'rccm', 'dfe', 'address', 'phone', 'email', 'is_active', 'storage_quota_gb'])]
+#[Fillable(['name', 'slug', 'code', 'logo_path', 'coordinates', 'rccm', 'dfe', 'address', 'phone', 'email', 'is_active', 'storage_quota_gb', 'type'])]
 class Company extends Model
 {
     use HasFactory;
@@ -26,7 +28,18 @@ class Company extends Model
      */
     protected function casts(): array
     {
-        return ['is_active' => 'boolean', 'storage_quota_gb' => 'integer'];
+        return ['is_active' => 'boolean', 'storage_quota_gb' => 'integer', 'type' => OrganizationType::class];
+    }
+
+    /** Nature de l'organisation (cabinet ou entreprise), cabinet par défaut. */
+    public function organizationType(): OrganizationType
+    {
+        return $this->type instanceof OrganizationType ? $this->type : OrganizationType::Cabinet;
+    }
+
+    public function hasModule(string $module): bool
+    {
+        return $this->organizationType()->hasModule($module);
     }
 
     /**
@@ -44,7 +57,7 @@ class Company extends Model
      */
     public function administrators(): HasMany
     {
-        return $this->hasMany(User::class)->role(\App\Enums\RoleName::CompanyAdmin->value)->orderBy('name');
+        return $this->hasMany(User::class)->role(RoleName::CompanyAdmin->value)->orderBy('name');
     }
 
     /**

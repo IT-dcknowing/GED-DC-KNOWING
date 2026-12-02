@@ -35,13 +35,16 @@ class ResetPasswordNotification extends Notification
     {
         $minutes = (int) config('auth.passwords.'.config('auth.defaults.passwords').'.expire');
 
+        // Identité de l'organisation du compte (02/12/2026), jamais une organisation codée en dur.
+        $sender = $notifiable->company?->name ?? config('app.platform_name');
+
         return (new MailMessage)
-            ->subject('Réinitialisation de votre mot de passe GED DC-KNOWING')
+            ->subject('Réinitialisation de votre mot de passe GED '.$sender)
             ->greeting('Bonjour,')
-            ->line('Une demande de réinitialisation du mot de passe de votre compte GED DC-KNOWING a été reçue.')
+            ->line('Une demande de réinitialisation du mot de passe de votre compte GED '.$sender.' a été reçue.')
             ->action('Choisir un nouveau mot de passe', $this->url($notifiable))
             ->line("Ce lien est valable {$minutes} minutes et ne peut être utilisé qu'une seule fois.")
             ->line('Si vous n\'êtes pas à l\'origine de cette demande, ignorez ce message : votre mot de passe actuel reste valable.')
-            ->salutation('GED DC-KNOWING');
+            ->salutation('GED '.$sender);
     }
 }

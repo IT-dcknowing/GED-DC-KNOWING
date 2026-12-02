@@ -42,15 +42,21 @@ return new class extends Migration
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
         });
 
+        // Mise à niveau d'une base existante (avant le multi-compagnies) : ses données sont rattachées à
+        // la compagnie « DC-KNOWING ». Installation neuve (aucune donnée) : aucune compagnie n'est
+        // créée, la plateforme démarre vide et le Super Administrateur crée les organisations
+        // (décision du 02/12/2026 : aucune organisation codée en dur).
+        $hasData = collect(self::TABLES)->contains(fn (string $t) => Schema::hasTable($t) && DB::table($t)->exists());
+
         $companyId = DB::table('compagnies')->where('code', 'DCK')->value('id')
-            ?? DB::table('compagnies')->insertGetId([
+            ?? ($hasData ? DB::table('compagnies')->insertGetId([
                 'name' => 'DC-KNOWING',
                 'slug' => 'dc-knowing',
                 'code' => 'DCK',
                 'is_active' => true,
                 'created_at' => now(),
                 'updated_at' => now(),
-            ]);
+            ]) : null);
 
         foreach (self::TABLES as $tableName) {
             if (! Schema::hasTable($tableName)) {
@@ -75,7 +81,9 @@ return new class extends Migration
                 $query->whereNotIn('id', $superAdmins);
             }
 
-            $query->update(['company_id' => $companyId]);
+            if ($companyId !== null) {
+                $query->update(['company_id' => $companyId]);
+            }
         }
 
         foreach (self::UNIQUES as $tableName => $column) {

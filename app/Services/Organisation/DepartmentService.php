@@ -27,6 +27,9 @@ class DepartmentService
         $department = new Department(['code' => $data['code'], 'name' => $data['name'], 'is_active' => true]);
         $department->forceFill(['created_by' => $actor->id])->save();
 
+        // Entreprise : un dossier par service dans l'Espace Entreprise (02/12/2026).
+        app(FolderService::class)->ensureServiceFolder($department);
+
         $this->audit->log(AuditEvent::DepartmentCreated, true, details: ['department' => $department->auditReference()], actor: $actor);
 
         return $department;
@@ -69,6 +72,11 @@ class DepartmentService
         if ($details !== []) {
             $this->audit->log(AuditEvent::DepartmentUpdated, true,
                 details: ['department' => $department->auditReference()] + $details, actor: $actor);
+        }
+
+        // Entreprise : le dossier du service suit son nom.
+        if (isset($details['name'])) {
+            app(FolderService::class)->ensureServiceFolder($department);
         }
 
         return $department;

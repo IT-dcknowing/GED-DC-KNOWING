@@ -5,28 +5,28 @@ use App\Http\Controllers\Api\V1\Admin\AuditLogController;
 use App\Http\Controllers\Api\V1\Admin\ReferenceController;
 use App\Http\Controllers\Api\V1\Admin\RoleController;
 use App\Http\Controllers\Api\V1\Admin\UserController;
+use App\Http\Controllers\Api\V1\ArchiveController;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\BulkDocumentController;
 use App\Http\Controllers\Api\V1\ClientController;
 use App\Http\Controllers\Api\V1\CompanyController;
 use App\Http\Controllers\Api\V1\CompanyLogoController;
 use App\Http\Controllers\Api\V1\DashboardController;
+use App\Http\Controllers\Api\V1\DelegationController;
 use App\Http\Controllers\Api\V1\DepartmentController;
-use App\Http\Controllers\Api\V1\BulkDocumentController;
 use App\Http\Controllers\Api\V1\DocumentController;
 use App\Http\Controllers\Api\V1\DocumentTypeController;
 use App\Http\Controllers\Api\V1\ExerciseController;
-use App\Http\Controllers\Api\V1\ArchiveController;
 use App\Http\Controllers\Api\V1\ExplorerController;
+use App\Http\Controllers\Api\V1\FolderController;
+use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\NotificationController;
+use App\Http\Controllers\Api\V1\PasswordController;
+use App\Http\Controllers\Api\V1\PasswordResetController;
 use App\Http\Controllers\Api\V1\PermanentFolderController;
 use App\Http\Controllers\Api\V1\SearchController;
 use App\Http\Controllers\Api\V1\SettingsController;
 use App\Http\Controllers\Api\V1\ValidationController;
-use App\Http\Controllers\Api\V1\FolderController;
-use App\Http\Controllers\Api\V1\HealthController;
-use App\Http\Controllers\Api\V1\DelegationController;
-use App\Http\Controllers\Api\V1\PasswordController;
-use App\Http\Controllers\Api\V1\PasswordResetController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->name('api.v1.')->group(function () {
@@ -53,7 +53,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     | Routes protégées : session valide, compte actif, mot de passe à jour,
     | puis permission propre à chaque route (règle E4).
     */
-    Route::middleware(['auth:sanctum', 'account.active', 'password.changed'])->group(function () {
+    Route::middleware(['auth:sanctum', 'account.active', 'password.changed', 'organization.modules'])->group(function () {
         /*
         | Départements (lot 1.3). Consultation selon le rôle (DepartmentPolicy, décision D1) ;
         | écriture avec la permission departments.manage (D2), vérifiée aussi par la Policy.

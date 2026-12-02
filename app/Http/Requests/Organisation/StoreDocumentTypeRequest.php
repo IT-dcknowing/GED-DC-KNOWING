@@ -26,7 +26,7 @@ class StoreDocumentTypeRequest extends FormRequest
             'document_category_id' => ['required', 'integer', Rule::exists('document_categories', 'id')->where('company_id', $this->user()?->company_id)],
             'code' => ['required', 'string', 'regex:/^[A-Z0-9][A-Z0-9-]{1,9}$/', Rule::unique('document_types', 'code')->where('company_id', $this->user()?->company_id)],
             'name' => ['required', 'string', 'min:3', 'max:120'],
-            'target' => ['required', 'string', Rule::in(array_column(DocumentTree::targets(), 'key'))],
+            'target' => ['required', 'string', Rule::in(array_column(DocumentTree::targets($this->user()?->company?->organizationType()), 'key'))],
             'requires_validation' => ['sometimes', 'boolean'],
             'cabinet_only' => ['sometimes', 'boolean'],
         ];

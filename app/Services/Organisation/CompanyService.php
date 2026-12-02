@@ -3,8 +3,10 @@
 namespace App\Services\Organisation;
 
 use App\Enums\AuditEvent;
+use App\Enums\OrganizationType;
 use App\Enums\RoleName;
 use App\Models\Company;
+use App\Models\Department;
 use App\Models\User;
 use App\Services\Security\AuditLogger;
 use App\Services\Security\SessionInvalidator;
@@ -43,15 +45,25 @@ class CompanyService
                 'slug' => Str::slug($data['code']),
                 'is_active' => true,
             ]);
-            $company->forceFill(['created_by' => $actor->id])->save();
+            // Nature de l'organisation (02/12/2026) : fixée à la création, elle détermine le paramétrage.
+            $type = OrganizationType::tryFrom((string) ($data['type'] ?? '')) ?? OrganizationType::Cabinet;
+            $company->forceFill(['created_by' => $actor->id, 'type' => $type])->save();
 
             $this->folders->ensureReferenceTree($company->id);
             $this->referential->seedForCompany($company->id);
 
+            // Départements (cabinet) ou services (entreprise) par défaut, modifiables ensuite ; pour
+            // une entreprise, chacun reçoit son dossier dans l'Espace Entreprise.
+            foreach ($type->defaultDepartments() as $default) {
+                $department = new Department(['code' => $default['code'], 'name' => $default['name'], 'is_active' => true]);
+                $department->forceFill(['company_id' => $company->id, 'created_by' => $actor->id])->save();
+                $this->folders->ensureServiceFolder($department);
+            }
+
             return $company;
         });
 
-        $this->audit->log(AuditEvent::CompanyCreated, true, details: ['company' => $company->auditReference()], actor: $actor);
+        $this->audit->log(AuditEvent::CompanyCreated, true, details: ['company' => $company->auditReference(), 'type' => $company->organizationType()->value], actor: $actor);
 
         return $company;
     }

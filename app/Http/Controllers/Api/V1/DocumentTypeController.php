@@ -113,7 +113,7 @@ class DocumentTypeController extends Controller
         // Décision X4 : AAAA-MM-JJ_CLIENT_TYPE_TIERS_LIBELLE.ext (CAB pour l'Espace Cabinet).
         $fileName = $this->naming->name(
             $data['document_date'],
-            $data['client_code'] ?? DocumentNamingService::CABINET_OWNER,
+            $data['client_code'] ?? DocumentNamingService::internalOwner((int) $request->user()->company_id),
             $data['type_code'],
             $data['tiers'] ?? null,
             $data['label'],

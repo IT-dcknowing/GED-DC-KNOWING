@@ -19,7 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * `permission` : permission requise pour un dossier à accès restreint (héritée par le contenu).
  */
 #[Fillable([
-    'parent_id', 'client_id', 'company_id', 'space', 'name', 'code', 'path', 'depth', 'level', 'kind',
+    'parent_id', 'client_id', 'department_id', 'company_id', 'space', 'name', 'code', 'path', 'depth', 'level', 'kind',
     'model_key', 'client_visible', 'permission', 'position',
     'is_restricted', 'is_read_only', 'is_system', 'created_by',
 ])]
@@ -143,7 +143,12 @@ class Folder extends Model
         $folders = PerimeterService::grantedFolders($user);
 
         $query->where(function (Builder $query) use ($user, $folders, $navigation) {
-            $query->where('folders.space', 'cabinet')
+            // Espace interne. Entreprise (02/12/2026) : le dossier d'un service n'est visible que par
+            // ce service et par les comptes qui voient toute l'organisation (accès nominatifs à part).
+            $query->where(fn (Builder $internal) => $internal->where('folders.space', 'cabinet')
+                ->where(fn (Builder $service) => $service->whereNull('folders.department_id')
+                    ->when($user->hasCompanyWideScope(), fn (Builder $all) => $all->orWhereNotNull('folders.department_id'))
+                    ->when($user->department_id !== null, fn (Builder $own) => $own->orWhere('folders.department_id', $user->department_id))))
                 ->orWhere(fn (Builder $sub) => $sub->where('folders.space', 'client')
                     ->whereIn('folders.client_id', Client::query()->fullyVisibleTo($user)->select('id')));
             PerimeterService::whereWithinFolders($query, $folders, $navigation);

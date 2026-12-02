@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Enums\OrganizationType;
 use App\Enums\PermissionName;
 
 /**
@@ -110,15 +111,51 @@ final class DocumentTree
         ];
     }
 
+    /** Clé de la rubrique qui regroupe un dossier par service (entreprise). */
+    public const SERVICES = 'srv';
+
+    /**
+     * Rubriques de l'Espace Entreprise (organisation de type « entreprise », 02/12/2026). La rubrique
+     * « Services » reçoit automatiquement un dossier par service (département) de l'entreprise.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function entreprise(): array
+    {
+        return [
+            self::node('dir', '01', 'Direction générale', false, PermissionName::SpaceDirection),
+            self::node('adm', '02', 'Administratif', false),
+            self::node('fin', '03', 'Finances et comptabilité', false),
+            self::node('jur', '04', 'Juridique', false),
+            self::node('com', '05', 'Commercial', false),
+            self::node('rh', '06', 'Ressources humaines', false, PermissionName::SpaceHr),
+            self::node('ctr', '07', 'Contrats', false),
+            self::node('qua', '08', 'Qualité et conformité', false),
+            self::node('mod', '09', 'Modèles', false),
+            self::node(self::SERVICES, '10', 'Services', false),
+        ];
+    }
+
+    /**
+     * Rubriques de l'espace interne selon la nature de l'organisation.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function internal(OrganizationType $type): array
+    {
+        return $type === OrganizationType::Entreprise ? self::entreprise() : self::cabinet();
+    }
+
     /**
      * Rubriques de rangement possibles pour un type de document (Paramètres, création d'un type) :
      * clé du modèle, libellé lisible et espace.
      *
      * @return list<array{key: string, label: string, space: string}>
      */
-    public static function targets(): array
+    public static function targets(?OrganizationType $type = null): array
     {
-        $targets = [['key' => self::INBOX, 'label' => self::INBOX_NAME, 'space' => 'client']];
+        $type ??= OrganizationType::Cabinet;
+        $targets = $type === OrganizationType::Cabinet ? [['key' => self::INBOX, 'label' => self::INBOX_NAME, 'space' => 'client']] : [];
         $walk = function (array $nodes, string $prefix, string $label, string $space) use (&$walk, &$targets): void {
             foreach ($nodes as $node) {
                 $key = $prefix.'/'.$node['key'];
@@ -127,9 +164,11 @@ final class DocumentTree
                 $walk($node['children'], $key, $text, $space);
             }
         };
-        $walk(self::permanent(), self::PERMANENT, self::PERMANENT_NAME, 'client');
-        $walk(self::exercise(), self::EXERCISE, 'EX_AAAA', 'client');
-        $walk(self::cabinet(), 'cab', 'Espace Cabinet', 'cabinet');
+        if ($type === OrganizationType::Cabinet) {
+            $walk(self::permanent(), self::PERMANENT, self::PERMANENT_NAME, 'client');
+            $walk(self::exercise(), self::EXERCISE, 'EX_AAAA', 'client');
+        }
+        $walk(self::internal($type), 'cab', $type->internalSpaceLabel(), 'cabinet');
 
         return $targets;
     }

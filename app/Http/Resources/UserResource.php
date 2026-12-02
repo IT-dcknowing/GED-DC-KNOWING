@@ -38,6 +38,10 @@ class UserResource extends JsonResource
                 'name' => $this->company->name,
                 // Étape C : logo affiché dans l'espace de la compagnie ; null sans logo.
                 'logo_url' => $this->company->ownLogoUrl(),
+                // Nature de l'organisation (02/12/2026) : l'interface n'affiche que ses modules.
+                'type' => $this->company->organizationType()->value,
+                'modules' => $this->company->organizationType()->modules(),
+                'internal_space_label' => $this->company->organizationType()->internalSpaceLabel(),
             ] : null,
             'is_primary' => (bool) $this->is_primary,
             'must_change_password' => (bool) $this->must_change_password,

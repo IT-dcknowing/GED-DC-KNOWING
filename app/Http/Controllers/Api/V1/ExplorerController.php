@@ -11,6 +11,7 @@ use App\Models\Document;
 use App\Models\DocumentType;
 use App\Models\Folder;
 use App\Models\User;
+use App\Services\Documents\Processing\TextIndex;
 use App\Services\Organisation\FolderService;
 use App\Support\DocumentTree;
 use Illuminate\Http\JsonResponse;
@@ -67,6 +68,7 @@ class ExplorerController extends Controller
             'client_id' => ['required_if:space,client', 'nullable', 'integer'],
         ]);
 
+        $this->ensureSpaceAvailable($user, $data['space']);
         $query = Folder::query()->visibleTo($user)->where('space', $data['space']);
 
         if ($data['space'] === 'client') {
@@ -138,14 +140,17 @@ class ExplorerController extends Controller
             Gate::authorize('view', Folder::query()->findOrFail($data['folder_id']));
             $query->where('folder_id', $data['folder_id']);
         } else {
-            $query->where('space', $data['space'] ?? 'client')
+            // Entreprise : l'espace interne par défaut ; l'espace des clients lui est refusé.
+            $space = $data['space'] ?? ($user->hasOrganizationModule('clients') ? 'client' : 'cabinet');
+            $this->ensureSpaceAvailable($user, $space);
+            $query->where('space', $space)
                 ->when($data['client_id'] ?? null, fn ($q, $id) => $q->where('client_id', $id));
         }
 
         if (filled($data['q'] ?? null)) {
             $term = '%'.str_replace(['%', '_'], ['\%', '\_'], mb_strtolower($data['q'])).'%';
             // Étape 3 (T3) : aussi dans le contenu des fichiers (index de mots chiffrés).
-            $content = app(\App\Services\Documents\Processing\TextIndex::class)->matchingIds((string) $data['q'], (int) $request->user()->company_id);
+            $content = app(TextIndex::class)->matchingIds((string) $data['q'], (int) $request->user()->company_id);
             $query->where(fn ($q) => $q->whereRaw('lower(stored_name) like ?', [$term])
                 ->orWhereRaw('lower(label) like ?', [$term])
                 ->orWhereRaw('lower(tiers) like ?', [$term])
@@ -185,6 +190,16 @@ class ExplorerController extends Controller
     /**
      * Le compte de la plateforme n'accède à aucun contenu documentaire (D4).
      */
+    /**
+     * Espace des clients : réservé aux organisations de type cabinet (02/12/2026).
+     */
+    private function ensureSpaceAvailable(User $user, ?string $space): void
+    {
+        if ($space === 'client' && ! $user->hasOrganizationModule('clients')) {
+            throw new AccessDeniedHttpException('L\'espace des clients n\'existe pas pour une organisation de type « Entreprise ».');
+        }
+    }
+
     private function denyPlatform(User $user): void
     {
         if ($user->isPlatformAccount()) {

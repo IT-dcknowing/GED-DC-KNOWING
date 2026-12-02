@@ -187,8 +187,13 @@ class Document extends Model
         }
 
         if ($user->hasDepartmentScope() && $user->department_id !== null) {
-            $query->where('space', 'client')
-                ->whereIn('client_id', DB::table('client_department')->where('department_id', $user->department_id)->select('client_id'));
+            $query->where(fn (Builder $scope) => $scope
+                // Cabinet : clients suivis par le département.
+                ->where(fn (Builder $clients) => $clients->where('space', 'client')
+                    ->whereIn('client_id', DB::table('client_department')->where('department_id', $user->department_id)->select('client_id')))
+                // Entreprise (02/12/2026) : documents des dossiers du service.
+                ->orWhere(fn (Builder $service) => $service->where('space', 'cabinet')
+                    ->whereIn('folder_id', DB::table('folders')->where('department_id', $user->department_id)->select('id'))));
 
             return;
         }

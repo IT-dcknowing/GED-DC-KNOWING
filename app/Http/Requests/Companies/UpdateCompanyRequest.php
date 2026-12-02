@@ -35,6 +35,7 @@ class UpdateCompanyRequest extends FormRequest
 
         return [
             'code' => ['prohibited'],
+            'type' => ['prohibited'],
             ...array_map(fn (array $rules) => ['sometimes', ...$rules], CompanyFields::rules($company->id)),
         ];
     }
@@ -46,6 +47,7 @@ class UpdateCompanyRequest extends FormRequest
     {
         return [
             'code.prohibited' => 'Le code d\'une compagnie ne peut pas être modifié.',
+            'type.prohibited' => 'La nature d\'une organisation (cabinet ou entreprise) ne peut pas être modifiée après sa création.',
             ...CompanyFields::messages(),
         ];
     }

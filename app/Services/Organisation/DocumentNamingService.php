@@ -2,6 +2,8 @@
 
 namespace App\Services\Organisation;
 
+use App\Enums\OrganizationType;
+use App\Models\Company;
 use Illuminate\Support\Str;
 
 /**
@@ -16,6 +18,19 @@ use Illuminate\Support\Str;
 class DocumentNamingService
 {
     public const CABINET_OWNER = 'CAB';
+
+    /**
+     * Propriétaire d'un document de l'espace interne (02/12/2026) : « CAB » pour un cabinet, le code
+     * de l'organisation pour une entreprise (aucune organisation codée en dur).
+     */
+    public static function internalOwner(int $companyId): string
+    {
+        $company = Company::query()->find($companyId);
+
+        return $company !== null && $company->organizationType() === OrganizationType::Entreprise
+            ? (string) $company->code
+            : self::CABINET_OWNER;
+    }
 
     public function name(string $date, string $owner, string $typeCode, ?string $tiers, string $label, string $extension): string
     {

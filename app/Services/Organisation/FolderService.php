@@ -4,8 +4,10 @@ namespace App\Services\Organisation;
 
 use App\Enums\AuditEvent;
 use App\Enums\FolderKind;
+use App\Enums\OrganizationType;
 use App\Models\Client;
 use App\Models\Company;
+use App\Models\Department;
 use App\Models\Document;
 use App\Models\Folder;
 use App\Models\Scopes\CompanyScope;
@@ -56,9 +58,64 @@ class FolderService
             return;
         }
 
-        foreach (DocumentTree::cabinet() as $position => $node) {
+        $type = Company::query()->whereKey($companyId)->first()?->organizationType() ?? OrganizationType::Cabinet;
+
+        foreach (DocumentTree::internal($type) as $position => $node) {
             $this->putModelNode($companyId, 'cabinet', null, null, $node, 'cab', FolderKind::Space, $position);
         }
+    }
+
+    /**
+     * Dossier d'un service dans la rubrique « Services » d'une entreprise (02/12/2026). Idempotent ;
+     * renommé avec le service. Sans effet pour un cabinet.
+     */
+    public function ensureServiceFolder(Department $department): ?Folder
+    {
+        $companyId = (int) $department->company_id;
+        $company = Company::query()->find($companyId);
+
+        if ($company === null || $company->organizationType() !== OrganizationType::Entreprise) {
+            return null;
+        }
+
+        $this->ensureCabinetTree($companyId);
+        $services = $this->folders($companyId)->where('space', 'cabinet')->where('model_key', 'cab/'.DocumentTree::SERVICES)->whereNull('parent_id')->first();
+
+        if ($services === null) {
+            return null;
+        }
+
+        $folder = $this->folders($companyId)->where('parent_id', $services->id)->where('department_id', $department->id)->first();
+
+        if ($folder === null) {
+            return $this->store([
+                'company_id' => $companyId,
+                'space' => 'cabinet',
+                'parent_id' => $services->id,
+                'client_id' => null,
+                'department_id' => $department->id,
+                'name' => $department->name,
+                'code' => null,
+                'path' => $services->path.'/'.$department->name,
+                'depth' => $services->depth + 1,
+                'level' => $services->level + 1,
+                'kind' => FolderKind::Category,
+                'model_key' => null,
+                'client_visible' => false,
+                'permission' => $services->permission,
+                'position' => (int) $department->id,
+                'is_system' => true,
+            ]);
+        }
+
+        if ($folder->name !== $department->name) {
+            DB::transaction(function () use ($folder, $department) {
+                $folder->forceFill(['name' => $department->name])->save();
+                $this->rebuildPaths($folder);
+            });
+        }
+
+        return $folder;
     }
 
     /**
@@ -173,6 +230,7 @@ class FolderService
             'level' => $parent->level + 1,
             'kind' => FolderKind::Free,
             'model_key' => null,
+            'department_id' => $parent->department_id,
             'client_visible' => $parent->client_visible,
             'permission' => $parent->permission,
             'position' => 1000,

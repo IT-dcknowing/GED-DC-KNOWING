@@ -16,6 +16,12 @@ return [
     'name' => env('APP_NAME', 'Laravel'),
 
     /*
+    | Nom de la plateforme (02/12/2026) : e-mails et écrans d'un compte sans organisation. Aucune
+    | organisation n'est codée en dur.
+    */
+    'platform_name' => env('GED_PLATFORM_NAME', 'GED'),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Environment
     |--------------------------------------------------------------------------

@@ -28,6 +28,9 @@ class CompanyResource extends JsonResource
             'phone' => $this->phone,
             'email' => $this->email,
             'is_active' => (bool) $this->is_active,
+            // Nature de l'organisation (02/12/2026).
+            'type' => $this->organizationType()->value,
+            'type_label' => $this->organizationType()->label(),
             // Quota de stockage (décision B4) : Go, vide pour illimité ; espace utilisé en octets (taille en clair).
             'storage_quota_gb' => $this->storage_quota_gb,
             'storage_used_bytes' => (int) ($this->storage_used_bytes ?? 0),

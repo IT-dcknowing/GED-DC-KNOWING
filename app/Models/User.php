@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use App\Enums\PermissionName;
 use App\Enums\RoleName;
+use App\Models\Scopes\CompanyScope;
 use App\Notifications\ResetPasswordNotification;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -12,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Spatie\Permission\Models\Role;
 use Spatie\Permission\Traits\HasRoles;
 
 #[Fillable(['name', 'email', 'password', 'department_id', 'company_id', 'is_active'])]
@@ -53,7 +56,7 @@ class User extends Authenticatable
     public function department(): BelongsTo
     {
         // Le département d'un compte est toujours dans sa compagnie : il reste lisible par le Super Administrateur.
-        return $this->belongsTo(Department::class)->withoutGlobalScope(\App\Models\Scopes\CompanyScope::class);
+        return $this->belongsTo(Department::class)->withoutGlobalScope(CompanyScope::class);
     }
 
     /**
@@ -85,7 +88,7 @@ class User extends Authenticatable
     /**
      * Enregistrement du rôle du compte (rôle système ou créé depuis l'interface, étape D).
      */
-    public function roleRecord(): ?\Spatie\Permission\Models\Role
+    public function roleRecord(): ?Role
     {
         return $this->roles->first();
     }
@@ -150,6 +153,14 @@ class User extends Authenticatable
     /**
      * @return BelongsTo<Company, $this>
      */
+    /**
+     * L'organisation du compte dispose-t-elle de ce module (02/12/2026) ? Compte de la plateforme : non.
+     */
+    public function hasOrganizationModule(string $module): bool
+    {
+        return (bool) $this->company?->hasModule($module);
+    }
+
     public function company(): BelongsTo
     {
         return $this->belongsTo(Company::class);
@@ -162,7 +173,7 @@ class User extends Authenticatable
     public function canDelegateTo(User $delegateUser, string $operation): bool
     {
         // 1. Vérifier que l'utilisateur a la permission de créer des délégations
-        if (! $this->can(\App\Enums\PermissionName::DelegationCreate->value)) {
+        if (! $this->can(PermissionName::DelegationCreate->value)) {
             return false;
         }
 
