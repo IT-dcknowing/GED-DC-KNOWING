@@ -566,6 +566,18 @@ Développé le 27/11/2026. Décisions Q-10, MAN-05 et E1 à E4 : voir `docs/DECI
 - **Tests :** 7 tests de performance (budget de requêtes par écran, session, transaction unique).
 - **Reste à décider :** réglages de l'environnement local (MySQL de Laragon, cache, serveur web) et de production (lot 7.1), listés dans la note.
 
+### Types d'organisation : Cabinet et Entreprise (02/12/2026, À valider)
+
+- **Type obligatoire à la création** (`compagnies.type`, `App\Enums\OrganizationType`), définitif ensuite ; migration `2026_12_02_100000` (colonne `type`, cabinet par défaut pour les organisations existantes, et `folders.department_id` pour les dossiers de service).
+- **Paramétrage par type :** arborescence interne (`DocumentTree::internal`), référentiel documentaire (`DocumentReferentialService::ENTREPRISE`), services ou départements créés d'office, nommage avec le code de l'entreprise (`DocumentNamingService::internalOwner`).
+- **Modules :** clients, exercices, dossiers permanents et archives refusés à une entreprise par le middleware `organization.modules` (403 `MODULE_UNAVAILABLE`), espace client refusé dans l'Explorateur et au dépôt ; menus, routes et onglets masqués côté interface (`hasOrganizationModule`, garde `RequireModule`).
+- **Services d'une entreprise :** dossier par service dans « Services », créé ou renommé avec le service ; visible par le service et par les comptes qui voient toute l'organisation ; validation et notification de dépôt par le responsable du service.
+- **Tableau de bord entreprise :** services actifs, documents, en attente, rejetés, dépôts du mois, contrats ; documents par service ; pas d'alertes d'exercices.
+- **Identité :** plus d'organisation codée en dur (e-mails au nom de l'organisation du compte, `GED_PLATFORM_NAME` et `VITE_PLATFORM_NAME` sinon) ; DC-KNOWING n'est plus créée par les migrations sur une installation neuve ; les seeders de test la créent au besoin.
+- **Super Administrateur :** commande `ged:admin-password` pour définir sur le serveur le mot de passe du Super Administrateur existant.
+- **Tests :** `EnterpriseOrganizationTest` (8 tests : paramétrage, modules refusés, nommage, type figé, visibilité et validation par service, tableau de bord, isolation), `PlatformAdminPasswordCommandTest` (3), seeders sur installation neuve ; interface : formulaire de type, menu et tableau de bord d'une entreprise, accès direct refusé, Explorateur à un seul espace.
+- **Reste à faire :** fiche d'identité documentaire par organisation (raison sociale, sigle, forme juridique, RCCM, NCC, contacts, signataire, pied de page, cachet) et identifiants du premier administrateur saisis à la création de l'organisation.
+
 ### Lot 6.4 : Alertes d'échéances CGA (optionnel, Bloqué)
 
 - Échéances du 31/01, du 30/04 et du 30/06 (ARB-09).

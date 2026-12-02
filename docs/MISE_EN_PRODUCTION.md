@@ -55,7 +55,7 @@ Host github-ged
     IdentityFile ~/.ssh/ged_deploy
 EOF
 cd ~
-git clone -b main git@github-ged:IT-dcknowing/GED-DC-KNOWING.git ged-dc-knowing
+git clone -b module/gestion-documents git@github-ged:IT-dcknowing/GED-DC-KNOWING.git ged-dc-knowing
 cd ged-dc-knowing
 php -v          # doit afficher 8.3 ou plus ; sinon utiliser /opt/cpanel/ea-php83/root/usr/bin/php
 composer -V     # si absent : php -r "copy('https://getcomposer.org/installer','composer-setup.php');" && php composer-setup.php
@@ -108,6 +108,7 @@ MAIL_USERNAME=noreply@DOMAINE
 MAIL_PASSWORD=...
 MAIL_FROM_ADDRESS=noreply@DOMAINE
 MAIL_FROM_NAME="GED DC-KNOWING"
+GED_PLATFORM_NAME=GED
 
 GED_DOCUMENT_KEYS=k2026:CLE_MAITRESSE_BASE64
 GED_DOCUMENT_ACTIVE_KEY=k2026
@@ -125,7 +126,17 @@ php artisan db:seed --force                       # rôles, arborescence, réfé
 php artisan ged:create-admin adresse@dcknowing.com --name="Nom Prénom"
 ```
 
-La dernière commande demande le mot de passe du compte (10 caractères au moins, avec une majuscule, une minuscule et un chiffre), puis sa confirmation. Ce compte est le Super Administrateur de la plateforme, désigné compte principal. La compagnie DC-KNOWING (code DCK) est créée par les migrations : le Super Administrateur lui crée ensuite son administrateur (module Compagnies › « Créer l'administrateur »), qui paramètre départements, comptes et clients.
+La dernière commande demande le mot de passe du compte (10 caractères au moins, avec une majuscule, une minuscule et un chiffre), puis sa confirmation. Ce compte est le Super Administrateur de la plateforme, désigné compte principal. Le mot de passe est saisi masqué dans le terminal : il n'apparaît ni dans l'historique, ni dans les journaux, ni dans le code.
+
+**Aucune organisation n'est créée par les migrations sur une installation neuve.** Le Super Administrateur crée chaque organisation dans le module Compagnies, en choisissant son type (Cabinet ou Entreprise, définitif), puis son administrateur, qui paramètre services ou départements, comptes et, pour un cabinet, clients. DC-KNOWING se crée comme les autres (type Cabinet).
+
+Si le Super Administrateur existe déjà mais que son mot de passe est inconnu (base reprise d'un autre poste, par exemple) :
+
+```bash
+php artisan ged:admin-password adresse@dcknowing.com
+```
+
+La commande ne crée aucun compte : elle accepte uniquement un Super Administrateur existant, demande le nouveau mot de passe masqué avec confirmation, réactive le compte, lève un éventuel verrouillage, ferme ses sessions ouvertes et journalise l'opération (jamais le mot de passe).
 
 ## 5. Dossier public_html
 
@@ -153,7 +164,7 @@ Le cron lance le traitement des documents (file), l'ouverture des exercices au 1
 
 1. `https://DOMAINE/up` affiche une page « Application up ».
 2. `https://DOMAINE` affiche l'écran de connexion ; se connecter avec le compte créé.
-3. Créer l'administrateur de DC-KNOWING, puis (avec lui) un département, un client, et déposer un document : la fiche indique « Contenu indexé » (texte, PDF avec texte) dans la minute qui suit.
+3. Créer l'organisation DC-KNOWING (type Cabinet) et son administrateur, puis (avec lui) un département, un client, et déposer un document : la fiche indique « Contenu indexé » (texte, PDF avec texte) dans la minute qui suit.
 4. `php artisan ged:documents-verify` : tous les fichiers intacts.
 5. Mot de passe oublié : l'e-mail arrive.
 
@@ -162,7 +173,7 @@ Le cron lance le traitement des documents (file), l'ouverture des exercices au 1
 ```bash
 cd ~/ged-dc-knowing
 php artisan down
-git pull origin main
+git pull origin module/gestion-documents
 composer install --no-dev --optimize-autoloader
 php artisan migrate --force
 php artisan optimize

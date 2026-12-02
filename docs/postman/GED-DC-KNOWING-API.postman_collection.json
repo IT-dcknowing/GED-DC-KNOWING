@@ -7362,6 +7362,8 @@
                                     "    pm.expect(c.code).to.eql(pm.collectionVariables.get('mc_code'));",
                                     "    pm.expect(c.is_active).to.eql(true);",
                                     "    pm.expect(c.users_count).to.eql(0);",
+                                    "    pm.expect(c.type).to.eql('cabinet');",
+                                    "    pm.expect(c.type_label).to.eql('Cabinet');",
                                     "    pm.collectionVariables.set('mc_company_id', c.id);",
                                     "});",
                                     "pm.test(\"Message : « arborescence »\", function () {",
@@ -7382,7 +7384,7 @@
                         "url": "{{base_url}}/api/v1/companies",
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n    \"code\": \"{{mc_code}}\",\n    \"name\": \"POSTMAN COMPAGNIE {{mc_code}}\",\n    \"email\": \"contact@postman.test\"\n}",
+                            "raw": "{\n    \"code\": \"{{mc_code}}\",\n    \"name\": \"POSTMAN COMPAGNIE {{mc_code}}\",\n    \"type\": \"cabinet\",\n    \"email\": \"contact@postman.test\"\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -7422,7 +7424,45 @@
                         "url": "{{base_url}}/api/v1/companies",
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n    \"code\": \"DCK\",\n    \"name\": \"POSTMAN DOUBLON\"\n}",
+                            "raw": "{\n    \"code\": \"DCK\",\n    \"name\": \"POSTMAN DOUBLON\",\n    \"type\": \"cabinet\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "MC.04b Refus d'une compagnie sans type",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Code HTTP 422\", function () {",
+                                    "    pm.response.to.have.status(422);",
+                                    "});",
+                                    "pm.test(\"Erreur sur le type d'organisation\", function () {",
+                                    "    pm.expect(pm.response.json().errors).to.have.property(\"type\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": "{{base_url}}/api/v1/companies",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"code\": \"PMNOTYPE\",\n    \"name\": \"POSTMAN SANS TYPE\"\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
