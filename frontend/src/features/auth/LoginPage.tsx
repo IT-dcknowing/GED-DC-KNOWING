@@ -61,7 +61,7 @@ export function LoginPage() {
     });
 
     return (
-        <AuthLayout title="Connexion sécurisée" subtitle="Accédez à votre espace documentaire DC-KNOWING.">
+        <AuthLayout title="Connexion sécurisée" subtitle="Accédez à l'espace documentaire de votre organisation.">
             {loginMutation.isError ? (
                 <FormAlert tone="error">{apiErrorMessage(loginMutation.error)}</FormAlert>
             ) : state?.success ? (

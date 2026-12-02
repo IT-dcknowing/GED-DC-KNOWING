@@ -26,11 +26,12 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import type { CurrentUser } from '@/api/auth';
 import { canViewDepartments } from '@/api/departments';
 import { BrandMark, brandInitials } from '@/components/ui/BrandMark';
-import { hasPermission, useCurrentUser, useLogout } from '@/features/auth/useAuth';
+import { hasOrganizationModule, hasPermission, isEnterprise, useCurrentUser, useLogout } from '@/features/auth/useAuth';
 import { useArchivesSummary } from '@/features/archives/useArchives';
 import { GlobalSearch } from '@/features/header/GlobalSearch';
 import { NotificationBell } from '@/features/header/NotificationBell';
 import { useValidationSummary } from '@/features/validations/useValidations';
+import { PLATFORM_NAME } from '@/lib/platform';
 
 type NavItem = {
     to: string;
@@ -42,12 +43,16 @@ type NavItem = {
     visible?: (user: CurrentUser | null | undefined) => boolean;
     /** Pastille de compteur (validations à traiter ou dépôts à suivre). */
     badge?: 'validations' | 'archives';
+    /** Module du type d'organisation requis (02/12/2026). */
+    module?: string;
+    /** Libellé pour une entreprise, quand il diffère. */
+    enterpriseLabel?: string;
 };
 
 type NavGroup = { label: string | null; items: NavItem[] };
 
 const canSeeArchives = (user: CurrentUser | null | undefined) =>
-    Boolean(user?.company) && ['archives.propose', 'archives.confirm', 'archives.reopen'].some((p) => hasPermission(user, p));
+    Boolean(user?.company) && hasOrganizationModule(user, 'archives') && ['archives.propose', 'archives.confirm', 'archives.reopen'].some((p) => hasPermission(user, p));
 
 /**
  * Seuls les modules réellement disponibles figurent dans le menu, regroupés comme dans la maquette.
@@ -60,16 +65,17 @@ const NAV_GROUPS: NavGroup[] = [
         label: 'Documents',
         items: [
             { to: '/explorateur', label: 'Explorateur documentaire', icon: FolderTree, visible: (user) => Boolean(user?.company) },
-            { to: '/clients', label: 'Clients', icon: Building2 },
-            { to: '/departements', label: 'Départements', icon: Briefcase, visible: canViewDepartments },
+            { to: '/clients', label: 'Clients', icon: Building2, module: 'clients' },
+            { to: '/departements', label: 'Départements', enterpriseLabel: 'Services', icon: Briefcase, visible: canViewDepartments },
             {
                 to: '/dossiers-permanents',
                 label: 'Dossiers permanents',
+                module: 'permanent',
                 icon: FolderOpen,
                 // Comme la maquette : pas pour les profils nominatifs (Stagiaire, Auditeur).
                 visible: (user) => Boolean(user?.company) && user?.role?.scope !== 'nominatif' && !['stagiaire', 'auditeur'].includes(user?.role?.key ?? ''),
             },
-            { to: '/exercices', label: 'Exercices annuels', icon: Layers },
+            { to: '/exercices', label: 'Exercices annuels', icon: Layers, module: 'exercises' },
         ],
     },
     {
@@ -193,10 +199,10 @@ function Sidebar({ className = '', onClose, collapsed = false, onToggleCollapsed
             aria-label="Navigation principale"
         >
             <div className={`flex min-h-16 items-center gap-3 border-b border-contour/15 ${collapsed ? 'justify-center px-0' : 'px-4'}`}>
-                <BrandMark logoUrl={user?.company?.logo_url ?? null} initials={user?.company ? brandInitials(user.company.name) : user ? 'GE' : 'DC'} />
+                <BrandMark logoUrl={user?.company?.logo_url ?? null} initials={brandInitials(user?.company?.name ?? PLATFORM_NAME)} />
                 <div className={`min-w-0 flex-1 ${collapsed ? 'hidden' : ''}`}>
-                    <p className="truncate font-display text-sm font-extrabold tracking-wide text-[#f6efdd]">{user?.company?.name ?? (user ? 'Plateforme GED' : 'DC-KNOWING')}</p>
-                    <p className="text-[10.5px] tracking-[0.16em] text-contour uppercase">GED · CGA</p>
+                    <p className="truncate font-display text-sm font-extrabold tracking-wide text-[#f6efdd]">{user?.company?.name ?? (user ? `Plateforme ${PLATFORM_NAME}` : PLATFORM_NAME)}</p>
+                    <p className="text-[10.5px] tracking-[0.16em] text-contour uppercase">{user?.company?.type === 'entreprise' ? 'GED · Entreprise' : user?.company ? 'GED · Cabinet' : 'Gestion documentaire'}</p>
                 </div>
                 {onClose && (
                     <button
@@ -212,8 +218,11 @@ function Sidebar({ className = '', onClose, collapsed = false, onToggleCollapsed
             <nav className="flex-1 overflow-y-auto px-2.5 py-3">
                 {NAV_GROUPS.map((group) => {
                     const items = group.items.filter(
-                        (item) => (!item.permission || hasPermission(user, item.permission)) && (!item.visible || item.visible(user)),
-                    );
+                        (item) =>
+                            (!item.permission || hasPermission(user, item.permission)) &&
+                            (!item.module || hasOrganizationModule(user, item.module)) &&
+                            (!item.visible || item.visible(user)),
+                    ).map((item) => (item.enterpriseLabel && isEnterprise(user) ? { ...item, label: item.enterpriseLabel } : item));
                     if (items.length === 0) return null;
 
                     return (

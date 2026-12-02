@@ -1,4 +1,5 @@
 import { useCurrentUser } from '@/features/auth/useAuth';
+import { PLATFORM_NAME } from '@/lib/platform';
 
 export function HomePage() {
     const { data: user } = useCurrentUser();
@@ -11,7 +12,7 @@ export function HomePage() {
         <div className="space-y-5">
             <div>
                 <h1 className="text-xl font-extrabold">Bonjour, {user.name}</h1>
-                <p className="mt-1 text-sm text-ink-2">Vous êtes connecté à la GED DC-KNOWING.</p>
+                <p className="mt-1 text-sm text-ink-2">Vous êtes connecté à la GED {user.company?.name ?? PLATFORM_NAME}.</p>
             </div>
 
             <section className="max-w-xl rounded-xl border border-line-soft bg-white shadow-sm" aria-labelledby="profil-titre">

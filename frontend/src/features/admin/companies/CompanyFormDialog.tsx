@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 
-import { removeCompanyLogo, uploadCompanyLogo, type Company, type CompanyPayload } from '@/api/companies';
+import type { OrganizationType } from '@/api/auth';
+import { ORGANIZATION_TYPES, removeCompanyLogo, uploadCompanyLogo, type Company, type CompanyPayload } from '@/api/companies';
 import { FormAlert } from '@/components/form/FormAlert';
 import { IconInput } from '@/components/form/IconInput';
 import { Button } from '@/components/ui/Button';
@@ -16,6 +17,7 @@ import { applyServerErrors } from '@/lib/serverErrors';
 
 const schema = z.object({
     code: z.string().trim(),
+    type: z.string(),
     name: z.string().trim().min(2, 'Saisissez le nom de la compagnie (2 caractères minimum).').max(160, 'Nom trop long (160 caractères maximum).'),
     rccm: z.string().trim().max(60, 'RCCM trop long (60 caractères maximum).'),
     dfe: z.string().trim().max(60, 'Numéro DFÉ trop long (60 caractères maximum).'),
@@ -28,7 +30,7 @@ const schema = z.object({
 
 type FormValues = z.infer<typeof schema>;
 
-const FIELDS = ['code', 'name', 'rccm', 'dfe', 'address', 'phone', 'email', 'storage_quota_gb'] as const;
+const FIELDS = ['code', 'type', 'name', 'rccm', 'dfe', 'address', 'phone', 'email', 'storage_quota_gb'] as const;
 
 type CompanyFormDialogProps = {
     /** undefined : fenêtre fermée ; null : création ; compagnie : modification. */
@@ -56,6 +58,7 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
         handleSubmit,
         reset,
         setError,
+        watch,
         formState: { errors },
     } = useForm<FormValues>({ resolver: zodResolver(schema) });
 
@@ -65,6 +68,7 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
         setLogoUrl(editing?.logo_url ?? null);
         reset({
             code: editing?.code ?? '',
+            type: editing?.type ?? '',
             name: editing?.name ?? '',
             rccm: editing?.rccm ?? '',
             dfe: editing?.dfe ?? '',
@@ -76,12 +80,18 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
     }, [open, editing, reset]);
 
     const pending = createMutation.isPending || updateMutation.isPending;
+    const selectedType = watch('type');
 
     const onSubmit = handleSubmit((values) => {
         setServerError(null);
 
         if (!editing && !/^[A-Za-z0-9]{2,10}$/.test(values.code)) {
-            setError('code', { type: 'manual', message: 'Le code contient 2 à 10 lettres ou chiffres (ex. DCK).' });
+            setError('code', { type: 'manual', message: 'Le code contient 2 à 10 lettres ou chiffres (ex. ACME).' });
+            return;
+        }
+
+        if (!editing && !ORGANIZATION_TYPES.some((t) => t.value === values.type)) {
+            setError('type', { type: 'manual', message: 'Choisissez le type d’organisation : Cabinet ou Entreprise.' });
             return;
         }
 
@@ -99,7 +109,7 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
         if (editing) {
             updateMutation.mutate({ id: editing.id, payload }, { onSuccess: (saved) => onSaved(saved, false), onError });
         } else {
-            createMutation.mutate({ ...payload, code: values.code.toUpperCase() }, { onSuccess: (saved) => onSaved(saved, true), onError });
+            createMutation.mutate({ ...payload, code: values.code.toUpperCase(), type: values.type as OrganizationType }, { onSuccess: (saved) => onSaved(saved, true), onError });
         }
     });
 
@@ -129,22 +139,51 @@ export function CompanyFormDialog({ company, onClose, onSaved }: CompanyFormDial
 
                 <FormAlert tone="info">
                     {editing
-                        ? 'Le code de la compagnie est définitif et ne peut pas être modifié.'
-                        : 'La compagnie reçoit son arborescence (00_DIRECTION à 99_ARCHIVES) et la liste type des types documentaires. Créez ensuite son administrateur.'}
+                        ? 'Le code et le type de l’organisation sont définitifs et ne peuvent pas être modifiés.'
+                        : selectedType === 'entreprise'
+                          ? 'L’entreprise reçoit son Espace Entreprise, ses services par défaut (Direction générale, Finances, RH, Commercial, Juridique, Achats) et ses types documentaires. Créez ensuite son administrateur.'
+                          : 'L’organisation reçoit l’arborescence et les types documentaires de son type. Créez ensuite son administrateur.'}
                 </FormAlert>
+
+                <fieldset className="mb-3.5" aria-describedby={errors.type ? 'company-type-error' : undefined}>
+                    <legend className="mb-[5px] text-xs font-semibold text-ink-2">Type d’organisation *</legend>
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                        {ORGANIZATION_TYPES.map((option) => {
+                            const checked = selectedType === option.value;
+
+                            return (
+                                <label
+                                    key={option.value}
+                                    className={`flex items-start gap-2.5 rounded-[10px] border px-3 py-2.5 text-[13px] ${checked ? 'border-or bg-sable' : 'border-line-soft bg-white'} ${editing ? 'cursor-not-allowed opacity-70' : 'cursor-pointer hover:border-contour'}`}
+                                >
+                                    <input type="radio" value={option.value} className="mt-0.5 size-4 accent-or" disabled={editing !== null} {...register('type')} />
+                                    <span>
+                                        <span className="block font-semibold text-ink">{option.label}</span>
+                                        <span className="block text-[12px] leading-snug text-ink-3">{option.description}</span>
+                                    </span>
+                                </label>
+                            );
+                        })}
+                    </div>
+                    {errors.type?.message && (
+                        <p id="company-type-error" role="alert" className="mt-1 text-xs text-danger">
+                            {errors.type.message}
+                        </p>
+                    )}
+                </fieldset>
 
                 <div className="grid gap-x-3 sm:grid-cols-[180px_1fr]">
                     <IconInput
                         label="Code *"
                         icon={Hash}
-                        placeholder="Ex. DCK"
+                        placeholder="Ex. ACME"
                         maxLength={10}
                         disabled={editing !== null}
                         style={{ textTransform: 'uppercase' }}
                         error={errors.code?.message}
                         {...register('code')}
                     />
-                    <IconInput label="Nom de la compagnie *" icon={Building} placeholder="Ex. DC-KNOWING" data-autofocus error={errors.name?.message} {...register('name')} />
+                    <IconInput label="Nom de la compagnie *" icon={Building} placeholder="Ex. ACME Industries" data-autofocus error={errors.name?.message} {...register('name')} />
                 </div>
 
                 <div className="grid gap-x-3 sm:grid-cols-2">

@@ -9,7 +9,9 @@ import {
     CircleCheck,
     CircleX,
     Clock,
+    FileSignature,
     FileText,
+    FolderOpen,
     History,
     Info,
     Key,
@@ -32,14 +34,17 @@ import { formatDate } from '@/lib/format';
 
 const ICONS: Record<string, LucideIcon> = {
     archive: Archive,
+    briefcase: Briefcase,
     building: Building,
     'circle-x': CircleX,
     clock: Clock,
+    'file-signature': FileSignature,
     'file-text': FileText,
     key: Key,
     layers: Layers,
     lock: Lock,
     shield: Shield,
+    upload: Upload,
     user: User,
     users: Users,
 };
@@ -131,7 +136,11 @@ export function DashboardPage() {
 
     const data = dashboard.data;
     const platform = data?.scope === 'platform';
-    const maxBar = Math.max(1, ...(data?.departments ?? []).map((d) => d.clients));
+    const enterprise = data?.organization_type === 'entreprise';
+    const barValue = (d: { clients?: number; documents?: number }) => (enterprise ? (d.documents ?? 0) : (d.clients ?? 0));
+    const maxBar = Math.max(1, ...(data?.departments ?? []).map(barValue));
+    const hasClients = me?.company?.modules ? me.company.modules.includes('clients') : true;
+    const barTitle = platform ? 'Comptes actifs par compagnie' : enterprise ? 'Documents par service' : 'Clients par département';
     const firstName = me.name.split(/\s+/)[0] ?? me.name;
 
     return (
@@ -151,12 +160,21 @@ export function DashboardPage() {
                 </div>
                 {!platform && (
                     <div className="ml-auto flex flex-wrap items-center gap-2">
-                        <Link
-                            to="/clients"
-                            className="inline-flex h-[30px] items-center gap-[7px] rounded-lg bg-or px-2.5 text-xs font-semibold text-ebene hover:bg-or-brun hover:text-white"
-                        >
-                            <Building aria-hidden="true" className="size-3.5" /> Ouvrir les clients
-                        </Link>
+                        {hasClients ? (
+                            <Link
+                                to="/clients"
+                                className="inline-flex h-[30px] items-center gap-[7px] rounded-lg bg-or px-2.5 text-xs font-semibold text-ebene hover:bg-or-brun hover:text-white"
+                            >
+                                <Building aria-hidden="true" className="size-3.5" /> Ouvrir les clients
+                            </Link>
+                        ) : (
+                            <Link
+                                to="/explorateur"
+                                className="inline-flex h-[30px] items-center gap-[7px] rounded-lg bg-or px-2.5 text-xs font-semibold text-ebene hover:bg-or-brun hover:text-white"
+                            >
+                                <FolderOpen aria-hidden="true" className="size-3.5" /> Ouvrir les documents
+                            </Link>
+                        )}
                     </div>
                 )}
             </div>
@@ -213,11 +231,11 @@ export function DashboardPage() {
                         </div>
 
                         <div className="flex min-w-0 flex-col gap-4">
-                            <Card title={platform ? 'Comptes actifs par compagnie' : 'Clients par département'} icon={platform ? Building : Briefcase}>
+                            <Card title={barTitle} icon={platform ? Building : Briefcase}>
                                 {data.departments.length === 0 ? (
-                                    <Empty icon={Info}>{platform ? 'Aucune compagnie active.' : 'Aucun département actif.'}</Empty>
+                                    <Empty icon={Info}>{platform ? 'Aucune compagnie active.' : enterprise ? 'Aucun service actif.' : 'Aucun département actif.'}</Empty>
                                 ) : (
-                                    <ul aria-label={platform ? 'Comptes actifs par compagnie' : 'Clients par département'}>
+                                    <ul aria-label={barTitle}>
                                         {data.departments.map((d) => (
                                             <li key={d.id} className="flex items-center gap-2.5 py-[7px]">
                                                 <span className="w-[150px] shrink-0 truncate text-xs font-semibold text-ink-2" title={d.name}>
@@ -226,10 +244,10 @@ export function DashboardPage() {
                                                 <span className="h-[9px] flex-1 overflow-hidden rounded-full border border-line-soft bg-naturel">
                                                     <span
                                                         className="block h-full min-w-1 rounded-full bg-linear-to-r from-or-brun to-or"
-                                                        style={{ width: `${Math.round((d.clients / maxBar) * 100)}%` }}
+                                                        style={{ width: `${Math.round((barValue(d) / maxBar) * 100)}%` }}
                                                     />
                                                 </span>
-                                                <span className="w-[34px] text-right text-xs font-bold text-ebene tabular-nums">{d.clients}</span>
+                                                <span className="w-[34px] text-right text-xs font-bold text-ebene tabular-nums">{barValue(d)}</span>
                                             </li>
                                         ))}
                                     </ul>

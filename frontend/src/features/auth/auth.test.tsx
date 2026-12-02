@@ -76,7 +76,7 @@ describe('AUTH-01 connexion', () => {
     it('reprend les éléments de la maquette, sans accès de démonstration ni « se souvenir de moi »', async () => {
         renderApp('/connexion');
 
-        expect(await screen.findByText('Accédez à votre espace documentaire DC-KNOWING.')).toBeInTheDocument();
+        expect(await screen.findByText("Accédez à l'espace documentaire de votre organisation.")).toBeInTheDocument();
         expect(screen.getByLabelText('Adresse e-mail professionnelle')).toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'Mot de passe oublié ?' })).toHaveAttribute('href', '/mot-de-passe-oublie');
         expect(screen.getByText('Arborescence normalisée')).toBeInTheDocument();

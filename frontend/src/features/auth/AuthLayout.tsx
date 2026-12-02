@@ -2,12 +2,13 @@ import { Archive, FolderTree, Stamp, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { BrandMark } from '@/components/ui/BrandMark';
+import { PLATFORM_NAME } from '@/lib/platform';
 
 const FEATURES: { icon: LucideIcon; title: string; text: string }[] = [
     {
         icon: FolderTree,
         title: 'Arborescence normalisée',
-        text: 'Espaces cabinet et clients, dossiers permanents et exercices annuels.',
+        text: 'Espaces adaptés au cabinet ou à l\'entreprise, dossiers par service ou par client.',
     },
     {
         icon: Stamp,
@@ -38,7 +39,7 @@ export function AuthLayout({ title, subtitle, children }: AuthLayoutProps) {
         <div className="grid min-h-screen grid-cols-1 grid-rows-[auto_1fr] min-[941px]:grid-cols-[1.06fr_1fr] min-[941px]:grid-rows-1">
             {/* Panneau de marque (.login-brand) */}
             <section
-                aria-label="DC-KNOWING, gestion électronique des documents"
+                aria-label={`${PLATFORM_NAME}, gestion électronique des documents`}
                 className="bg-wood relative flex flex-col overflow-hidden px-[26px] pt-[30px] pb-[34px] min-[941px]:px-[54px] min-[941px]:py-[46px]"
             >
                 {/* Cercle doré (repris de l'arborescence de référence) */}
@@ -48,12 +49,12 @@ export function AuthLayout({ title, subtitle, children }: AuthLayoutProps) {
                 />
 
                 <div className="relative z-10 flex items-center gap-[13px]">
-                    <BrandMark size="lg" />
+                    <BrandMark size="lg" initials={PLATFORM_NAME} />
                     <div className="min-w-0">
                         <p className="font-display text-[19px] font-extrabold tracking-[0.4px] whitespace-nowrap text-[#f6efdd]">
-                            DC-KNOWING
+                            {PLATFORM_NAME}
                         </p>
-                        <p className="text-[10.5px] tracking-[1.6px] whitespace-nowrap text-contour uppercase">GED · CGA</p>
+                        <p className="text-[10.5px] tracking-[1.6px] whitespace-nowrap text-contour uppercase">Gestion documentaire</p>
                     </div>
                 </div>
 
@@ -63,10 +64,10 @@ export function AuthLayout({ title, subtitle, children }: AuthLayoutProps) {
                         <br />
                         des Documents
                         <br />
-                        <em className="text-or-clair not-italic">édition cabinet</em>
+                        <em className="text-or-clair not-italic">cabinets et entreprises</em>
                     </h1>
                     <p className="mt-3 text-[14.5px] leading-[1.65] text-[#b7ad92]">
-                        Centraliser, classer, contrôler et archiver les documents du cabinet et de ses clients, dans une
+                        Centraliser, classer, contrôler et archiver les documents de votre organisation, dans une
                         arborescence unique et sécurisée.
                     </p>
 
@@ -86,7 +87,7 @@ export function AuthLayout({ title, subtitle, children }: AuthLayoutProps) {
                 </div>
 
                 <p className="relative z-10 text-[11.5px] text-[#8d8468]">
-                    DC-KNOWING CGA · Accès réservé aux personnes autorisées
+                    {PLATFORM_NAME} · Accès réservé aux personnes autorisées
                 </p>
             </section>
 

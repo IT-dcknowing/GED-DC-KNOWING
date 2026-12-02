@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/Toast';
 import { BulkBar, BulkResultDialog, BulkTrashDialog, ZipDialog } from '@/features/explorer/BulkDialogs';
+import { isEnterprise, useCurrentUser } from '@/features/auth/useAuth';
 import { ClientList } from '@/features/explorer/ClientList';
 import { DepositDialog, type DepositPreset } from '@/features/explorer/DepositDialog';
 import { DocumentDetail } from '@/features/explorer/DocumentDetail';
@@ -45,11 +46,15 @@ export function ExplorerPage() {
     const clientsQuery = useExplorerClients();
     const clients = clientsQuery.data?.clients ?? [];
     const cabinetAvailable = clientsQuery.data?.cabinet ?? false;
+    // Entreprise (02/12/2026) : un seul espace, l'espace interne (« Espace Entreprise »).
+    const { data: me } = useCurrentUser();
+    const enterprise = isEnterprise(me);
+    const internalLabel = me?.company?.internal_space_label ?? 'Espace Cabinet';
 
     // Ouverture directe sur un client et un dossier (ex. « Ouvrir » depuis les Dossiers permanents).
     const [searchParams] = useSearchParams();
     const paramId = (key: string) => (Number(searchParams.get(key)) > 0 ? Number(searchParams.get(key)) : null);
-    const [space, setSpace] = useState<Space>(() => (searchParams.get('space') === 'cabinet' ? 'cabinet' : 'client'));
+    const [space, setSpace] = useState<Space>(() => (enterprise || searchParams.get('space') === 'cabinet' ? 'cabinet' : 'client'));
     // Document demandé dans l'adresse (recherche globale) : sa fiche s'ouvre une fois la liste chargée.
     const [pendingDocument, setPendingDocument] = useState<number | null>(() => paramId('document'));
     const [clientId, setClientId] = useState<number | null>(() => paramId('client'));
@@ -183,7 +188,7 @@ export function ExplorerPage() {
                     ? 'Le nouveau nom s\'applique immédiatement pour toute l\'équipe.'
                     : space === 'client'
                       ? `Dossier issu du modèle : le nouveau nom s'applique à ${client?.name ?? 'ce client'} uniquement.`
-                      : 'Rubrique de l\'Espace Cabinet.',
+                      : `Rubrique de l'${internalLabel}.`,
                 value: target.name,
             });
         } else if (action === 'move') {
@@ -297,7 +302,9 @@ export function ExplorerPage() {
             kind: 'bulk',
             id: 0,
             title: `Déplacer ${checkedDocs.length} document${checkedDocs.length > 1 ? 's' : ''}`,
-            text: "Dans le même dossier client ou dans l'Espace Cabinet. Les documents que vous ne pouvez pas déplacer sont ignorés et listés.",
+            text: enterprise
+                ? `Dans un autre dossier de l'${internalLabel}. Les documents que vous ne pouvez pas déplacer sont ignorés et listés.`
+                : "Dans le même dossier client ou dans l'Espace Cabinet. Les documents que vous ne pouvez pas déplacer sont ignorés et listés.",
             reasonRequired: checkedDocs.some((d) => d.can.move && Boolean(d.can.reason_required)),
             reason: (id) => (index.byId.get(id)!.accepts_documents ? null : ''),
         });
@@ -309,13 +316,13 @@ export function ExplorerPage() {
         if (event.dataTransfer.files.length) startDeposit(Array.from(event.dataTransfer.files));
     };
 
-    const folderPath = (id: number) => [space === 'cabinet' ? 'Espace Cabinet' : null, ...ancestors(index, id).map(folderLabel)].filter(Boolean).join(' › ');
+    const folderPath = (id: number) => [space === 'cabinet' ? internalLabel : null, ...ancestors(index, id).map(folderLabel)].filter(Boolean).join(' › ');
     const searching = query.trim().length >= 2;
     const total = current ? (index.total.get(current.id) ?? 0) : roots.reduce((n, r) => n + (index.total.get(r.id) ?? 0), 0);
     const empty = current ? total === 0 && children.length === 0 : false;
     const canUpload = meta?.can_upload ?? false;
     const crumbs = current ? ancestors(index, current.id) : [];
-    const title = current ? (current.kind === 'client' ? (client?.name ?? current.name) : folderLabel(current)) : 'Espace Cabinet';
+    const title = current ? (current.kind === 'client' ? (client?.name ?? current.name) : folderLabel(current)) : internalLabel;
 
     let banner: { tone: 'gold' | 'red' | 'grey'; text: string } | null = null;
     if (current?.kind === 'client') banner = { tone: 'gold', text: 'Arborescence générée depuis le modèle du cabinet. Vous pouvez ajouter vos propres sous-dossiers dans chaque rubrique.' };
@@ -343,7 +350,7 @@ export function ExplorerPage() {
                         type="search"
                         value={query}
                         onChange={(event) => { setQuery(event.target.value); setSelected(null); setChecked(new Set()); }}
-                        placeholder={space === 'client' ? 'Rechercher dans le dossier du client' : 'Rechercher dans l\'Espace Cabinet'}
+                        placeholder={space === 'client' ? 'Rechercher dans le dossier du client' : `Rechercher dans l'${internalLabel}`}
                         aria-label="Rechercher un document"
                         className="h-[38px] w-full rounded-[9px] border border-line bg-white pr-3 pl-[34px] text-[13.5px] placeholder:text-ink-3 focus:border-or focus:shadow-[0_0_0_3px_rgba(201,162,39,0.14)] focus:outline-none"
                     />
@@ -354,8 +361,8 @@ export function ExplorerPage() {
             <div role="tablist" aria-label="Espaces" className="mb-4 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line">
                 {(
                     [
-                        ['client', 'Espace Clients', clients.length],
-                        ...(cabinetAvailable ? [['cabinet', 'Espace Cabinet', undefined] as const] : []),
+                        ...(enterprise ? [] : [['client', 'Espace Clients', clients.length] as const]),
+                        ...(cabinetAvailable ? [['cabinet', internalLabel, undefined] as const] : []),
                     ] as const
                 ).map(([key, label, count]) => (
                     <button
@@ -396,7 +403,7 @@ export function ExplorerPage() {
 
                     <section aria-label="Dossiers" className="min-h-0 overflow-y-auto border-b border-line-soft bg-[#fffefa] pb-4 lg:border-r lg:border-b-0">
                         <div className="border-b border-line-soft px-3.5 py-3">
-                            <p className="text-[14px] leading-tight font-bold text-ebene">{space === 'client' ? (client?.name ?? 'Client') : 'Espace Cabinet'}</p>
+                            <p className="text-[14px] leading-tight font-bold text-ebene">{space === 'client' ? (client?.name ?? 'Client') : internalLabel}</p>
                             <p className="text-[12px] text-ink-3">{space === 'client' ? client?.code : 'Gestion interne du cabinet'}</p>
                         </div>
                         {(tree.isPending && (space === 'cabinet' || clientId !== null)) || (space === 'client' && clientsQuery.isPending) ? (
@@ -457,7 +464,7 @@ export function ExplorerPage() {
                                 <>
                                     <nav aria-label="Fil du dossier" className="flex flex-wrap items-center gap-1 text-[12.5px] text-ink-3">
                                         {space === 'cabinet' && (
-                                            <button type="button" onClick={() => open(null)} className="rounded px-1 hover:bg-sable hover:text-ink">Espace Cabinet</button>
+                                            <button type="button" onClick={() => open(null)} className="rounded px-1 hover:bg-sable hover:text-ink">{internalLabel}</button>
                                         )}
                                         {crumbs.map((f, i) => (
                                             <span key={f.id} className="flex items-center gap-1">
@@ -508,7 +515,7 @@ export function ExplorerPage() {
                                                             mode: 'create',
                                                             folderId: null,
                                                             title: 'Nouvelle rubrique',
-                                                            text: "Rubrique de premier niveau de l'Espace Cabinet, visible par toute la compagnie. Elle reçoit des documents et des sous-dossiers.",
+                                                            text: `Rubrique de premier niveau de l'${internalLabel}, visible par toute l'organisation. Elle reçoit des documents et des sous-dossiers.`,
                                                             value: '',
                                                         });
                                                     }}
@@ -688,7 +695,7 @@ export function ExplorerPage() {
                 open={trashOpen}
                 space={space}
                 clientId={space === 'client' ? clientId : null}
-                title={space === 'client' ? (client?.name ?? 'Client') : 'Espace Cabinet'}
+                title={space === 'client' ? (client?.name ?? 'Client') : internalLabel}
                 folderPath={(id) => ancestors(index, id).filter((f) => f.kind !== 'client').map(folderLabel).join(' › ') || 'Dossier'}
                 restoringId={trashMutations.restore.isPending ? (trashMutations.restore.variables ?? null) : null}
                 error={trashError}

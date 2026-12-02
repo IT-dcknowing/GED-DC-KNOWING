@@ -65,6 +65,8 @@ const DCK: Company = {
     address: 'Abidjan',
     phone: null,
     email: 'contact@dck.test',
+    type: 'cabinet',
+    type_label: 'Cabinet',
     is_active: true,
     users_count: 12,
     administrators: [{ id: 2, name: 'Admin DCK', email: 'admin@dck.test', is_active: true }],
@@ -137,9 +139,10 @@ describe('module Compagnies', () => {
         const dialog = await screen.findByRole('dialog', { name: 'Nouvelle compagnie' });
         await userEvent.type(within(dialog).getByLabelText('Code *'), 'nvc');
         await userEvent.type(within(dialog).getByLabelText('Nom de la compagnie *'), 'Nouveau cabinet');
+        await userEvent.click(within(dialog).getByRole('radio', { name: /Cabinet/ }));
         await userEvent.click(within(dialog).getByRole('button', { name: 'Créer la compagnie' }));
 
-        await waitFor(() => expect(createCompany).toHaveBeenCalledWith(expect.objectContaining({ code: 'NVC', name: 'Nouveau cabinet' })));
+        await waitFor(() => expect(createCompany).toHaveBeenCalledWith(expect.objectContaining({ code: 'NVC', name: 'Nouveau cabinet', type: 'cabinet' })));
 
         const adminDialog = await screen.findByRole('dialog', { name: 'Ajouter un administrateur' });
         await userEvent.type(within(adminDialog).getByLabelText('Nom complet *'), 'Admin NVC');
@@ -159,8 +162,39 @@ describe('module Compagnies', () => {
         await userEvent.type(within(dialog).getByLabelText('Nom de la compagnie *'), 'Cabinet');
         await userEvent.click(within(dialog).getByRole('button', { name: 'Créer la compagnie' }));
 
-        expect(await within(dialog).findByText('Le code contient 2 à 10 lettres ou chiffres (ex. DCK).')).toBeInTheDocument();
+        expect(await within(dialog).findByText('Le code contient 2 à 10 lettres ou chiffres (ex. ACME).')).toBeInTheDocument();
         expect(createCompany).not.toHaveBeenCalled();
+    }, 15000);
+
+    it('exige le type d’organisation à la création et le fige ensuite', async () => {
+        vi.mocked(createCompany).mockResolvedValue({ ...DCK, id: 3, code: 'ACME', name: 'ACME Industries', type: 'entreprise', users_count: 0, administrators: [] });
+        renderApp(PATH);
+
+        await userEvent.click(await screen.findByRole('button', { name: 'Nouvelle compagnie' }, LAZY));
+        const dialog = await screen.findByRole('dialog', { name: 'Nouvelle compagnie' });
+        await userEvent.type(within(dialog).getByLabelText('Code *'), 'ACME');
+        await userEvent.type(within(dialog).getByLabelText('Nom de la compagnie *'), 'ACME Industries');
+        await userEvent.click(within(dialog).getByRole('button', { name: 'Créer la compagnie' }));
+
+        expect(await within(dialog).findByText('Choisissez le type d’organisation : Cabinet ou Entreprise.')).toBeInTheDocument();
+        expect(createCompany).not.toHaveBeenCalled();
+
+        await userEvent.click(within(dialog).getByRole('radio', { name: /Entreprise/ }));
+        expect(within(dialog).getByText(/services par défaut/)).toBeInTheDocument();
+        await userEvent.click(within(dialog).getByRole('button', { name: 'Créer la compagnie' }));
+        await waitFor(() => expect(createCompany).toHaveBeenCalledWith(expect.objectContaining({ code: 'ACME', type: 'entreprise' })));
+    }, 20000);
+
+    it('affiche le type et le fige en modification', async () => {
+        renderApp(PATH);
+
+        const table = await screen.findByRole('table', {}, LAZY);
+        expect(within(table).getByText('Cabinet')).toBeInTheDocument();
+
+        await userEvent.click(within(table).getByRole('button', { name: 'Modifier DC-KNOWING' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Modifier la compagnie' });
+        expect(within(dialog).getByRole('radio', { name: /Cabinet/ })).toBeChecked();
+        expect(within(dialog).getByRole('radio', { name: /Entreprise/ })).toBeDisabled();
     }, 15000);
 
     it('désactive une compagnie après confirmation', async () => {

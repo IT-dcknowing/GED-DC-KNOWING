@@ -2,6 +2,8 @@ import { isAxiosError } from 'axios';
 
 import { api, ensureCsrfCookie } from '@/api/client';
 
+export type OrganizationType = 'cabinet' | 'entreprise';
+
 export type CurrentUser = {
     id: number;
     name: string;
@@ -10,7 +12,16 @@ export type CurrentUser = {
     permissions: string[];
     department: { id: number; code: string; name: string } | null;
     /** Compagnie du compte (étape A) ; null pour un compte de la plateforme (Super Administrateur). */
-    company?: { id: number; code: string | null; name: string; logo_url?: string | null } | null;
+    company?: {
+        id: number;
+        code: string | null;
+        name: string;
+        logo_url?: string | null;
+        /** Type d'organisation (02/12/2026) : il conditionne les modules et l'espace interne. */
+        type?: OrganizationType;
+        modules?: string[];
+        internal_space_label?: string;
+    } | null;
     is_primary?: boolean;
     must_change_password: boolean;
     last_login_at: string | null;

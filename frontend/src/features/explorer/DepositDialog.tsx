@@ -7,6 +7,7 @@ import { FormAlert } from '@/components/form/FormAlert';
 import { Select } from '@/components/form/SelectField';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
+import { isEnterprise, useCurrentUser } from '@/features/auth/useAuth';
 import { FileBadge } from '@/features/explorer/DocumentsTable';
 import { ancestors, buildIndex, findTarget, flatten } from '@/features/explorer/tree';
 import { useDeposit, useDocumentTypes, useTree } from '@/features/explorer/useExplorer';
@@ -58,7 +59,11 @@ export function DepositDialog({
     const deposit = useDeposit();
     const fileInput = useRef<HTMLInputElement>(null);
 
-    const [space, setSpace] = useState<Space>('client');
+    // Entreprise (02/12/2026) : dépôt dans l'espace interne uniquement, nommé avec le code de l'entreprise.
+    const { data: me } = useCurrentUser();
+    const enterprise = isEnterprise(me);
+    const internalLabel = me?.company?.internal_space_label ?? 'Espace Cabinet';
+    const [space, setSpace] = useState<Space>(enterprise ? 'cabinet' : 'client');
     const [clientId, setClientId] = useState<number | null>(null);
     const [typeId, setTypeId] = useState<number | null>(null);
     const [exercise, setExercise] = useState<number | null>(null);
@@ -84,7 +89,7 @@ export function DepositDialog({
     // Ouverture : on repart des valeurs du dossier courant.
     useEffect(() => {
         if (!preset) return;
-        setSpace(preset.space);
+        setSpace(enterprise ? 'cabinet' : preset.space);
         setClientId(preset.clientId);
         setFiles(preset.files);
         setLabel(preset.files.length === 1 ? preset.files[0]!.name.replace(/\.[^.]+$/, '') : '');
@@ -128,7 +133,7 @@ export function DepositDialog({
     const subOptions = base ? flatten(index, base.id) : [];
     const cabOptions = space === 'cabinet' ? flatten(index).filter(({ folder }) => folder.accepts_documents) : [];
     const target = space === 'cabinet' ? (cabFolderId ? index.byId.get(cabFolderId) : undefined) : subId ? index.byId.get(subId) : base;
-    const owner = space === 'cabinet' ? 'CAB' : (client?.code ?? 'CLIENT');
+    const owner = space === 'cabinet' ? (enterprise ? (me?.company?.code ?? 'CAB') : 'CAB') : (client?.code ?? 'CLIENT');
     const nameFor = (file: File | null) => {
         const lib = files.length <= 1 && label.trim() ? label : file ? file.name.replace(/\.[^.]+$/, '') : 'document';
         const ext = file ? (file.name.match(/\.([^.]+)$/)?.[1] ?? 'pdf').toLowerCase() : 'pdf';
@@ -247,7 +252,7 @@ export function DepositDialog({
                     </div>
                 </div>
 
-                {cabinetAvailable && (
+                {cabinetAvailable && !enterprise && (
                     <fieldset>
                         <legend className="mb-[5px] text-xs font-semibold text-ink-2">
                             Destination <b className="text-danger">*</b>
@@ -423,7 +428,7 @@ export function DepositDialog({
                     <span className="text-[11px] font-semibold tracking-[0.4px] text-ink-3 uppercase">Sera rangé dans</span>
                     {pathLabel ? (
                         <span className="font-semibold text-ebene">
-                            {space === 'cabinet' ? 'Espace Cabinet' : client?.name} › {pathLabel}
+                            {space === 'cabinet' ? internalLabel : client?.name} › {pathLabel}
                         </span>
                     ) : (
                         <span className="text-ink-3">Complétez le type et la destination.</span>

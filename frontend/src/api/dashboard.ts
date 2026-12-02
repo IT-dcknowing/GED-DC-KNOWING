@@ -32,8 +32,13 @@ export type DashboardActivity = {
 export type DashboardData = {
     scope: 'company' | 'platform';
     kpis: DashboardKpi[];
-    /** Compte de compagnie : clients par département ; plateforme : comptes actifs par compagnie. */
-    departments: { id: number; code: string | null; name: string; clients: number }[];
+    /** Présent pour un compte d'organisation (02/12/2026). */
+    organization_type?: 'cabinet' | 'entreprise';
+    /**
+     * Cabinet : clients par département ; entreprise : documents par service ; plateforme : comptes
+     * actifs par compagnie (champ clients).
+     */
+    departments: { id: number; code: string | null; name: string; clients?: number; documents?: number }[];
     /** null sans la permission journal.view. */
     activity: DashboardActivity[] | null;
     alerts: DashboardAlert[];

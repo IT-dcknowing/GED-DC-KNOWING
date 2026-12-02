@@ -1,6 +1,6 @@
 import { api } from '@/api/client';
 import type { AdminUser } from '@/api/admin';
-import type { CurrentUser } from '@/api/auth';
+import type { CurrentUser, OrganizationType } from '@/api/auth';
 import type { ClientMeta } from '@/api/clients';
 
 /*
@@ -9,10 +9,26 @@ import type { ClientMeta } from '@/api/clients';
 
 export type CompanyAdministrator = { id: number; name: string; email: string; is_active: boolean };
 
+/** Types d'organisation (02/12/2026) : choisi à la création, définitif. */
+export const ORGANIZATION_TYPES: { value: OrganizationType; label: string; description: string }[] = [
+    {
+        value: 'cabinet',
+        label: 'Cabinet',
+        description: 'Cabinet comptable ou d\'expertise : clients, dossiers permanents, exercices annuels et archives.',
+    },
+    {
+        value: 'entreprise',
+        label: 'Entreprise',
+        description: 'Entreprise : documents internes classés par service (finances, RH, juridique, achats, contrats).',
+    },
+];
+
 export type Company = {
     id: number;
     code: string;
     name: string;
+    type?: OrganizationType;
+    type_label?: string;
     rccm: string | null;
     dfe: string | null;
     address: string | null;
@@ -36,6 +52,8 @@ export type CompanyFilters = { search?: string; status?: '' | 'active' | 'inacti
 
 export type CompanyPayload = {
     code?: string;
+    /** Obligatoire à la création, refusé ensuite. */
+    type?: OrganizationType;
     name: string;
     rccm: string | null;
     dfe: string | null;

@@ -81,4 +81,43 @@ describe('tableau de bord (étape E)', () => {
         expect(await screen.findByText("Le journal d'activité est réservé aux profils autorisés.")).toBeInTheDocument();
         expect(screen.getByText('Aucune alerte : tout est à jour dans votre périmètre.')).toBeInTheDocument();
     });
+
+    it('adapte le tableau de bord et le menu à une entreprise', async () => {
+        vi.mocked(fetchCurrentUser).mockResolvedValue({
+            ...DIRECTOR,
+            permissions: ['journal.view', 'departments.manage'],
+            company: { id: 2, code: 'ACME', name: 'ACME Industries', type: 'entreprise', modules: ['services'], internal_space_label: 'Espace Entreprise' },
+        });
+        vi.mocked(fetchDashboard).mockResolvedValue({
+            ...DATA,
+            organization_type: 'entreprise',
+            kpis: [{ key: 'services', label: 'Services actifs', value: 6, icon: 'briefcase', link: '/departements', hint: null, tone: null }],
+            departments: [{ id: 5, code: 'FIN', name: 'Finances', documents: 7 }],
+            alerts: [],
+        });
+        renderApp('/');
+
+        const bars = await screen.findByRole('list', { name: 'Documents par service' });
+        expect(within(bars).getByText('Finances')).toBeInTheDocument();
+        expect(within(bars).getByText('7')).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Ouvrir les documents' })).toHaveAttribute('href', '/explorateur');
+        expect(screen.queryByRole('link', { name: 'Ouvrir les clients' })).not.toBeInTheDocument();
+
+        const nav = screen.getAllByRole('complementary', { name: 'Navigation principale' })[0]!;
+        expect(within(nav).getByRole('link', { name: 'Services' })).toHaveAttribute('href', '/departements');
+        for (const name of ['Clients', 'Exercices annuels', 'Dossiers permanents', 'Archives']) {
+            expect(within(nav).queryByRole('link', { name })).not.toBeInTheDocument();
+        }
+        expect(screen.getAllByText('GED · Entreprise').length).toBeGreaterThan(0);
+    });
+
+    it('refuse l’accès direct à un module de cabinet pour une entreprise', async () => {
+        vi.mocked(fetchCurrentUser).mockResolvedValue({
+            ...DIRECTOR,
+            company: { id: 2, code: 'ACME', name: 'ACME Industries', type: 'entreprise', modules: ['services'], internal_space_label: 'Espace Entreprise' },
+        });
+        renderApp('/clients');
+
+        expect(await screen.findByRole('heading', { name: /accès refusé/i }, { timeout: 10000 })).toBeInTheDocument();
+    });
 });
